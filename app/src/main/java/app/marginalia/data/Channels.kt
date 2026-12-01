@@ -64,6 +64,12 @@ class Subscriptions(context: Context) : JsonFileStore<List<Channel>>(File(contex
 
     fun has(url: String) = _state.value.any { it.url == url }
 
+    /** Puts in the whole list at once (another device's changes). */
+    fun replaceAll(list: List<Channel>) {
+        _state.value = list
+        persist(list)
+    }
+
     fun add(c: Channel) {
         _state.update { list -> if (list.any { it.url == c.url }) list else listOf(c.copy(subscribedAt = System.currentTimeMillis())) + list }
         persist(_state.value)

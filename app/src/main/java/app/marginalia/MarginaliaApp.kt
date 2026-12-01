@@ -29,6 +29,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
     override lateinit var settings: SettingsStore
         private set
     lateinit var library: Library
+    /** The full text of every transcript or article, for search. */
+    lateinit var textIndex: app.obsi.core.data.TextIndex
         private set
     lateinit var youtube: YouTube
         private set
@@ -81,6 +83,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
     override fun onCreate() {
         super.onCreate()
         app.obsi.core.Brand.init(app.obsi.core.ObsiApp.Tube)
+        app.obsi.core.ObsiStart.onCreate(this)
         app.obsi.core.share.SharedHighlights.source = ::sharedHighlights
         app.obsi.core.share.SharedSetup.source = { app.obsi.core.share.SharedSetup.of(settings.value) }
         app.obsi.core.share.SharedStyle.source = { app.obsi.core.share.ObsiStyle.of(settings.value) }
@@ -89,17 +92,27 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         app.obsi.core.share.SharedSearch.source = { q ->
             app.marginalia.data.LibrarySearch.search(q, library.videos.value, playlists.all.value, subscriptions.all.value).mapNotNull { h ->
                 when (h.kind) { app.marginalia.data.HitKind.Video -> hitFor(h, "item"); app.marginalia.data.HitKind.Highlight -> hitFor(h, "highlight"); else -> null }
+            } + runCatching { textIndex.search(q, library.videos.value.map { app.obsi.core.data.TextIndex.Item(it.meta.id, false) }, perItem = 2, limit = 20) }.getOrDefault(emptyList()).mapNotNull { f ->
+                val v = library.get(f.id) ?: return@mapNotNull null
+                app.obsi.core.share.SharedHit(app.obsi.core.ObsiApp.Tube, "text", v.meta.title, "", f.snippet, f.id, f.at.toString(), 30.0)
             }
         }
         settings = SettingsStore(this)
         vaults = VaultStore(this) { settings.value.vaultFolders }
         updates = SelfUpdate(this, settings)
         library = Library(this)
+        textIndex = app.obsi.core.data.TextIndex(java.io.File(filesDir, "text-index"), { library.loadTranscript(it) }, { library.transcriptStamp(it) })
         reviews = app.marginalia.data.Reviews(this)
         playlists = Playlists(this)
         queue = PlayQueue(settings)
         youtube = YouTube { settings.value }
         subscriptions = app.marginalia.data.Subscriptions(this)
+        // The same library on every device, through files in the vault.
+        app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("playlists", app.obsi.core.data.Playlist.serializer(), { it.id }, { playlists.all.value }, { playlists.replaceAll(it) }, playlists.all))
+        app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("review", app.obsi.core.data.ReviewCard.serializer(), { it.id }, { reviews.cards.value.values.toList() }, { reviews.replaceAll(it) }, reviews.cards))
+        app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("library", app.marginalia.data.SavedVideo.serializer(), { it.meta.id }, { library.videos.value }, { library.replaceAll(it) }, library.videos))
+        app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("channels", app.marginalia.data.Channel.serializer(), { it.url }, { subscriptions.all.value }, { subscriptions.replaceAll(it) }, subscriptions.all))
+        app.obsi.core.share.DeviceSync.start(this)
         feed = app.marginalia.data.FeedStore(this, subscriptions, youtube)
         val finder = StreamFinder(youtube) { settings.value }
         audio = AudioCache(this, youtube, finder) { settings.value }

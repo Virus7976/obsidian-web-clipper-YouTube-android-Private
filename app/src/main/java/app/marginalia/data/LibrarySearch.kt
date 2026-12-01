@@ -8,7 +8,7 @@ import app.obsi.core.update.*
 import app.obsi.core.link.*
 import app.obsi.core.share.*
 
-enum class HitKind { Video, Highlight, Playlist, Channel }
+enum class HitKind { Video, Highlight, Text, Playlist, Channel }
 
 /**
  * One row in the library search. A highlight hit carries the video it is in and the second it starts at,
