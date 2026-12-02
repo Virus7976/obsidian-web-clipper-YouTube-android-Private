@@ -83,13 +83,13 @@ import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
+import app.obsi.core.ui.DrawerMenu
 import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.material3.DropdownMenuItem
+import app.obsi.core.ui.MenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -438,23 +438,23 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     quick, settings.quickButtons ?: listOf("find", "follow", "text", "listen"),
                     onPicked = { keys -> app.settings.update { it.copy(quickButtons = keys) } },
                 ) { _ ->
-                DropdownMenuItem(
+                MenuItem(
                     text = { Text("Mark as done") },
                     leadingIcon = { Icon(Icons.Rounded.TaskAlt, null) },
                     trailingIcon = { if (video.done) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
                     onClick = { app.setDone(videoId, !video.done) },
                 )
-                DropdownMenuItem(
+                MenuItem(
                     text = { Text("About this video") },
                     leadingIcon = { Icon(Icons.Rounded.Description, null) },
                     onClick = { menu = false; showAbout = true },
                 )
-                DropdownMenuItem(
+                MenuItem(
                     text = { Text("Open in YouTube") },
                     leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) },
                     onClick = { menu = false; openInYouTube(ctx, videoId) },
                 )
-                DropdownMenuItem(
+                MenuItem(
                     text = { Text("Tags, queue and note") },
                     leadingIcon = { Icon(Icons.Rounded.Sell, null) },
                     onClick = { menu = false; showActions = true },
