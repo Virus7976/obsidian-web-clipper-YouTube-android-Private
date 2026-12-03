@@ -359,7 +359,11 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     // Working on a highlight: stay where you are, and offer the Sync button.
     LaunchedEffect(editingId) {
         if (editingId != null) tview?.pauseFollow()
-        else { noteFocused = false; tview?.stopResize() }
+        else {
+            noteFocused = false; tview?.stopResize()
+            // Done with the highlight and the spoken word is still in view: follow along again.
+            tview?.let { tv -> if (activeWord >= 0 && tv.paused && tv.isComfortable(activeWord)) { tv.resync(activeWord); away = false } }
+        }
     }
     // The note bar takes room from the text. Keep the marked words in view above it.
     LaunchedEffect(editingId) {
