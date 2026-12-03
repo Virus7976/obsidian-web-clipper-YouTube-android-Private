@@ -265,6 +265,16 @@ class YouTube(private val settings: () -> AppSettings) {
         }
     }
 
+    /** The link to a video's channel, from YouTube's small public page about the video. Null when it does not say. */
+    suspend fun channelLink(id: String): String? = withContext(Dispatchers.IO) {
+        val u = "https://www.youtube.com/oembed?format=json&url=" + java.net.URLEncoder.encode("https://www.youtube.com/watch?v=$id", "UTF-8")
+        http.newCall(Request.Builder().url(u).build()).execute().use { r ->
+            if (!r.isSuccessful) return@use null
+            json.parseToJsonElement(r.body?.string().orEmpty()).jsonObject.str("author_url")
+                ?.trim()?.trimEnd('/')?.takeIf { it.startsWith("https://") }
+        }
+    }
+
     /** The publish date is not in the app API, so read it off the watch page. Best effort. */
     private suspend fun watchPageDate(id: String): String? = withContext(Dispatchers.IO) {
         val req = Request.Builder()

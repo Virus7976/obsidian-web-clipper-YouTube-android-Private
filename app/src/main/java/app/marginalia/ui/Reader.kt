@@ -75,6 +75,8 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Replay10
@@ -424,6 +426,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 menuOpen = menu, onMenu = { menu = it },
             ) {
                 // Quick buttons you pick, then what is about the video, as a short list. The menu is the core's ActionMenu.
+                val nav = LocalNav.current
                 val watching = ps.value.videoOn
                 val quick = listOf(
                     QuickAction("find", "Find", Icons.Rounded.Search, on = searching) { menu = false; searching = true },
@@ -436,7 +439,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     QuickAction("done", "Done", Icons.Rounded.TaskAlt, on = video.done) { app.setDone(videoId, !video.done) },
                     QuickAction("note", "Note", Icons.Rounded.Sell) { menu = false; showActions = true },
                     QuickAction("about", "About", Icons.Rounded.Description) { menu = false; showAbout = true },
-                    QuickAction("youtube", "YouTube", Icons.Rounded.OpenInNew) { menu = false; openInYouTube(ctx, videoId) },
+                    QuickAction("youtube", "YouTube", Icons.Rounded.OpenInNew) { menu = false; openInYouTube(ctx, videoId, ps.value.positionSec) },
+                    QuickAction("channel", "Channel", Icons.Rounded.Person) { menu = false; nav.openChannelOfVideo(videoId) },
+                    QuickAction("share", "Share", Icons.Rounded.Share) { menu = false; shareVideoLink(ctx, video.meta.title, videoId, ps.value.positionSec) },
                 )
                 ActionMenu(
                     quick, settings.quickButtons ?: listOf("find", "follow", "text", "listen"),
@@ -454,9 +459,19 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     onClick = { menu = false; showAbout = true },
                 )
                 MenuItem(
+                    text = { Text("Go to ${video.meta.author.ifBlank { "the channel" }}", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(Icons.Rounded.Person, null) },
+                    onClick = { menu = false; nav.openChannelOfVideo(videoId) },
+                )
+                MenuItem(
                     text = { Text("Open in YouTube") },
                     leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) },
-                    onClick = { menu = false; openInYouTube(ctx, videoId) },
+                    onClick = { menu = false; openInYouTube(ctx, videoId, ps.value.positionSec) },
+                )
+                MenuItem(
+                    text = { Text("Share the link") },
+                    leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                    onClick = { menu = false; shareVideoLink(ctx, video.meta.title, videoId, ps.value.positionSec) },
                 )
                 MenuItem(
                     text = { Text("Tags, queue and note") },
@@ -486,7 +501,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     Text(e, color = scheme.error, style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { app.player.retry() }, shapes = ButtonDefaults.shapes()) { Text("Try again") }
-                        FilledTonalButton(onClick = { openInYouTube(ctx, video.meta.id) }, shapes = ButtonDefaults.shapes()) { Text("Open in YouTube") }
+                        FilledTonalButton(onClick = { openInYouTube(ctx, video.meta.id, ps.value.positionSec) }, shapes = ButtonDefaults.shapes()) { Text("Open in YouTube") }
                     }
                 }
             }
@@ -816,10 +831,23 @@ private fun FloatingPill(icon: androidx.compose.ui.graphics.vector.ImageVector, 
 
 private fun Color.luminanceApprox(): Float = 0.2126f * red + 0.7152f * green + 0.0722f * blue
 
-private fun openInYouTube(ctx: android.content.Context, id: String) {
-    val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:$id")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$id")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { ctx.startActivity(appIntent) }.onFailure { runCatching { ctx.startActivity(web) } }
+/** The video's link, starting at [atSec] when it is past the first few seconds. */
+internal fun youTubeLink(id: String, atSec: Double = 0.0): String =
+    "https://www.youtube.com/watch?v=$id" + if (atSec >= 5) "&t=${atSec.toInt()}s" else ""
+
+/** Opens the video in the YouTube app at [atSec], or in the browser when the app is not there. */
+internal fun openInYouTube(ctx: android.content.Context, id: String, atSec: Double = 0.0) {
+    val uri = Uri.parse(youTubeLink(id, atSec))
+    val inApp = Intent(Intent.ACTION_VIEW, uri).setPackage("com.google.android.youtube").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val web = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { ctx.startActivity(inApp) }.onFailure { runCatching { ctx.startActivity(web) } }
+}
+
+/** Sends the video's link, at [atSec], to the app you pick. */
+internal fun shareVideoLink(ctx: android.content.Context, title: String, id: String, atSec: Double = 0.0) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+        .putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, youTubeLink(id, atSec))
+    runCatching { ctx.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
 // ---------- highlights sheet ----------

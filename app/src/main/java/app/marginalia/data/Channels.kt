@@ -199,8 +199,11 @@ object ChannelSource {
 
     /** The channel a video belongs to. */
     suspend fun channelOfVideo(yt: YouTube, videoId: String): String? = withContext(Dispatchers.IO) {
-        NewPipeBridge.ensureInit(yt.http)
-        StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId").uploaderUrl?.let(::normal)
+        // The small public page is quick and keeps working when the full read of the video fails.
+        runCatching { yt.channelLink(videoId) }.getOrNull() ?: runCatching {
+            NewPipeBridge.ensureInit(yt.http)
+            StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId").uploaderUrl?.let(::normal)
+        }.getOrNull()
     }
 
     suspend fun search(yt: YouTube, query: String): List<Hit> = withContext(Dispatchers.IO) {

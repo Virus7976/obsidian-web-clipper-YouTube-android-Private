@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -307,6 +308,12 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
                     RowDivider()
                 }
                 ListRow(Icons.Rounded.Person, "Go to ${v.meta.author.ifBlank { "the channel" }}") { nav.openChannelOfVideo(videoId); onDismiss() }
+                RowDivider()
+                // Where you stopped, so YouTube picks up at the same place.
+                val at = if (app.player.state.value.videoId == videoId) app.player.state.value.positionSec else v.positionSec
+                ListRow(Icons.Rounded.OpenInNew, "Open in YouTube") { openInYouTube(ctx, videoId, at); onDismiss() }
+                RowDivider()
+                ListRow(Icons.Rounded.Share, "Share the link") { shareVideoLink(ctx, v.meta.title, videoId, at); onDismiss() }
             }
 
             if (inLib) GroupCard {
