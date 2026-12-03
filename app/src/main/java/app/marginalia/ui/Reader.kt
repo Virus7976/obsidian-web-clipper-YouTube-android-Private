@@ -75,6 +75,14 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.WatchLater
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PushPin
@@ -188,6 +196,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     var showChapters by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showActions by remember { mutableStateOf(false) }
+    var showPlayback by remember { mutableStateOf(false) }
+    var showComments by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var headerHidden by remember { mutableStateOf(false) }
     // The player folds into one row while you read, so the text gets the screen.
@@ -442,22 +452,86 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     QuickAction("youtube", "YouTube", Icons.Rounded.OpenInNew) { menu = false; openInYouTube(ctx, videoId, ps.value.positionSec) },
                     QuickAction("channel", "Channel", Icons.Rounded.Person) { menu = false; nav.openChannelOfVideo(videoId) },
                     QuickAction("share", "Share", Icons.Rounded.Share) { menu = false; shareVideoLink(ctx, video.meta.title, videoId, ps.value.positionSec) },
+                    QuickAction("copy", "Copy link", Icons.Rounded.ContentCopy) { menu = false; copyVideoLink(ctx, videoId, ps.value.positionSec) },
+                    QuickAction("speed", "Speed", Icons.Rounded.Speed) { menu = false; showPlayback = true },
+                    QuickAction("sleep", "Sleep", Icons.Rounded.Bedtime, on = app.player.sleepAt.value != 0L) { menu = false; showPlayback = true },
+                    QuickAction("loop", "Loop", Icons.Rounded.Repeat, on = app.player.loop.value) { app.player.setLoop(!app.player.loop.value) },
+                    QuickAction("comments", "Comments", Icons.Rounded.ChatBubbleOutline) { menu = false; showComments = true },
                 )
                 ActionMenu(
                     quick, settings.quickButtons ?: listOf("find", "follow", "text", "listen"),
                     onPicked = { keys -> app.settings.update { it.copy(quickButtons = keys) } },
                 ) { _ ->
+                val sleepAt by app.player.sleepAt.collectAsState()
+                val looping by app.player.loop.collectAsState()
+                val lists by app.playlists.all.collectAsState()
+                val queued by app.queue.ids.collectAsState()
+                val later = lists.firstOrNull { it.id == WATCH_LATER }?.videoIds?.contains(videoId) == true
+                val dim = scheme.onSurfaceVariant
+                @Composable fun Group() = androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 MenuItem(
                     text = { Text("Mark as done") },
                     leadingIcon = { Icon(Icons.Rounded.TaskAlt, null) },
                     trailingIcon = { if (video.done) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
                     onClick = { app.setDone(videoId, !video.done) },
                 )
+                Group()
+                MenuItem(
+                    text = { Text("Speed") },
+                    leadingIcon = { Icon(Icons.Rounded.Speed, null) },
+                    trailingIcon = { Text(if (ps.value.speed == 1f) "Normal" else speedText(ps.value.speed), color = dim) },
+                    onClick = { menu = false; showPlayback = true },
+                )
+                MenuItem(
+                    text = { Text("Sleep timer") },
+                    leadingIcon = { Icon(Icons.Rounded.Bedtime, null) },
+                    trailingIcon = { Text(sleepText(sleepAt), color = if (sleepAt != 0L) scheme.primary else dim) },
+                    onClick = { menu = false; showPlayback = true },
+                )
+                MenuItem(
+                    text = { Text("Loop this video") },
+                    leadingIcon = { Icon(Icons.Rounded.Repeat, null) },
+                    trailingIcon = { if (looping) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
+                    onClick = { app.player.setLoop(!looping) },
+                )
+                Group()
+                if (video.chapters.isNotEmpty()) MenuItem(
+                    text = { Text("Chapters") },
+                    leadingIcon = { Icon(Icons.Rounded.FormatListBulleted, null) },
+                    onClick = { menu = false; showChapters = true },
+                )
                 MenuItem(
                     text = { Text("About this video") },
                     leadingIcon = { Icon(Icons.Rounded.Description, null) },
                     onClick = { menu = false; showAbout = true },
                 )
+                MenuItem(
+                    text = { Text("Comments") },
+                    leadingIcon = { Icon(Icons.Rounded.ChatBubbleOutline, null) },
+                    onClick = { menu = false; showComments = true },
+                )
+                Group()
+                MenuItem(
+                    text = { Text("Watch later") },
+                    leadingIcon = { Icon(Icons.Rounded.WatchLater, null) },
+                    trailingIcon = { if (later) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
+                    onClick = {
+                        if (later) app.playlists.removeVideo(WATCH_LATER, videoId)
+                        else { app.playlists.watchLater(); app.playlists.addVideo(WATCH_LATER, videoId) }
+                    },
+                )
+                MenuItem(
+                    text = { Text("Add to queue") },
+                    leadingIcon = { Icon(Icons.Rounded.QueueMusic, null) },
+                    trailingIcon = { if (videoId in queued) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
+                    onClick = { if (videoId in queued) app.queue.remove(videoId) else app.queue.add(videoId) },
+                )
+                MenuItem(
+                    text = { Text("Playlists, tags and audio") },
+                    leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, null) },
+                    onClick = { menu = false; showActions = true },
+                )
+                Group()
                 MenuItem(
                     text = { Text("Go to ${video.meta.author.ifBlank { "the channel" }}", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(Icons.Rounded.Person, null) },
@@ -474,9 +548,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     onClick = { menu = false; shareVideoLink(ctx, video.meta.title, videoId, ps.value.positionSec) },
                 )
                 MenuItem(
-                    text = { Text("Tags, queue and note") },
-                    leadingIcon = { Icon(Icons.Rounded.Sell, null) },
-                    onClick = { menu = false; showActions = true },
+                    text = { Text("Copy the link") },
+                    leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
+                    onClick = { menu = false; copyVideoLink(ctx, videoId, ps.value.positionSec) },
                 )
                 }
             }
@@ -798,6 +872,11 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         }
     }
     if (showActions) VideoActionsSheet(videoId, onDismiss = { showActions = false })
+    if (showPlayback) PlaybackSheet(app.player, onDismiss = { showPlayback = false })
+    if (showComments) CommentsSheet(videoId, ps.value.durationSec, onSeek = { sec ->
+        seek(sec)
+        doc?.let { d -> d.wordAtTime(sec).takeIf { it >= 0 }?.let { tview?.scrollToWord(it) } }
+    }, onDismiss = { showComments = false })
     if (showAbout) {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         SmoothSheet(onDismissRequest = { showAbout = false }, sheetState = sheet) {

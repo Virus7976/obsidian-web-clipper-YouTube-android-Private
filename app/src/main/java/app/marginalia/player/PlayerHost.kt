@@ -234,6 +234,7 @@ class PlayerHost(
     }
 
     private fun begin(id: String, title: String, author: String, startSec: Double, autoplay: Boolean) {
+        val sameVideo = _state.value.videoId == id
         savePosition()
         job?.cancel()
         queue?.cancel()
@@ -243,6 +244,7 @@ class PlayerHost(
         _state.value = PlayerState(videoId = id, title = title, author = author, positionSec = startSec, loading = true, speed = _state.value.speed)
         main.removeCallbacks(poll)
         main.post(poll)
+        if (loop.value && !sameVideo) setLoop(false)
 
         // The flow is lazy. The next source is only looked up if the current one fails.
         val local = cache?.localStreams(id)
@@ -369,6 +371,37 @@ class PlayerHost(
 
     fun setSpeed(speed: Float) = exo.setPlaybackSpeed(speed)
 
+    // ---------- sleep timer and loop ----------
+
+    /** When the sleep timer pauses: a time in ms, [SLEEP_AT_END] for the end of this video, or 0 when it is off. */
+    val sleepAt = MutableStateFlow(0L)
+    private val sleepNow = Runnable { sleepAt.value = 0L; exo.pause() }
+
+    /** Pauses after [minutes]. [SLEEP_AT_END] stops at the end of this video, so the queue does not go on. 0 turns it off. */
+    fun setSleep(minutes: Int) {
+        main.removeCallbacks(sleepNow)
+        sleepAt.value = when {
+            minutes == SLEEP_AT_END -> SLEEP_AT_END.toLong()
+            minutes > 0 -> System.currentTimeMillis() + minutes * 60_000L
+            else -> 0L
+        }
+        if (minutes > 0) main.postDelayed(sleepNow, minutes * 60_000L)
+    }
+
+    /** True one time when the video ended with the timer set to its end: nothing more plays. */
+    fun sleepAtEndHit(): Boolean {
+        if (sleepAt.value != SLEEP_AT_END.toLong()) return false
+        sleepAt.value = 0L
+        return true
+    }
+
+    /** Plays this video again and again. A new video turns it off. */
+    val loop = MutableStateFlow(false)
+    fun setLoop(on: Boolean) {
+        loop.value = on
+        exo.repeatMode = if (on) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+    }
+
     fun stop() {
         savePosition()
         job?.cancel()
@@ -381,7 +414,8 @@ class PlayerHost(
         _locked.value = false
     }
 
-    private companion object {
-        const val SAVE_EVERY_MS = 5_000L
+    companion object {
+        private const val SAVE_EVERY_MS = 5_000L
+        const val SLEEP_AT_END = -1
     }
 }

@@ -120,7 +120,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         audio = AudioCache(this, youtube, finder) { settings.value }
         player = PlayerHost(this, finder) { settings.value }
         player.cache = audio
-        player.onEnded = { player.state.value.videoId?.let { markWatched(it); autoClip(it) }; playNextInQueue() }
+        player.onEnded = { player.state.value.videoId?.let { markWatched(it); autoClip(it) }; if (!player.sleepAtEndHit()) playNextInQueue() }
         player.onWatched = { markWatched(it); autoClip(it) }
         player.onPosition = { id, sec -> library.edit(id) { it.copy(positionSec = sec, playedAt = System.currentTimeMillis()) } }
 

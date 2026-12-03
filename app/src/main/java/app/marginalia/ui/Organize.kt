@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -314,6 +315,8 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
                 ListRow(Icons.Rounded.OpenInNew, "Open in YouTube") { openInYouTube(ctx, videoId, at); onDismiss() }
                 RowDivider()
                 ListRow(Icons.Rounded.Share, "Share the link") { shareVideoLink(ctx, v.meta.title, videoId, at); onDismiss() }
+                RowDivider()
+                ListRow(Icons.Rounded.ContentCopy, "Copy the link") { copyVideoLink(ctx, videoId, at); onDismiss() }
             }
 
             if (inLib) GroupCard {

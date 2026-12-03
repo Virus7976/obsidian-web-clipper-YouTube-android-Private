@@ -206,6 +206,38 @@ object ChannelSource {
         }.getOrNull()
     }
 
+    /** One comment under a video. */
+    class Comment(val author: String, val avatar: String, val text: String, val likes: Int, val ago: String, val replies: Int, val pinned: Boolean, val byOwner: Boolean)
+
+    /** A page of comments, and the key to the next page or null. */
+    class Comments(val items: List<Comment>, val next: Page?)
+
+    /** The comments under a video, a page at a time. Pass [next] from the last page to get more. */
+    suspend fun comments(yt: YouTube, videoId: String, next: Page? = null): Comments = withContext(Dispatchers.IO) {
+        NewPipeBridge.ensureInit(yt.http)
+        val service = ServiceList.YouTube
+        val url = "https://www.youtube.com/watch?v=$videoId"
+        val page = if (next == null) org.schabi.newpipe.extractor.comments.CommentsInfo.getInfo(service, url).let { it.relatedItems to it.nextPage }
+        else org.schabi.newpipe.extractor.comments.CommentsInfo.getMoreItems(service, url, next).let { it.items to it.nextPage }
+        Comments(
+            page.first.map { c ->
+                Comment(
+                    author = c.uploaderName.orEmpty(),
+                    avatar = avatarOf(c.uploaderAvatars),
+                    text = runCatching { c.commentText?.content }.getOrNull().orEmpty()
+                        .replace(Regex("<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "")
+                        .replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").trim(),
+                    likes = c.likeCount.coerceAtLeast(0),
+                    ago = c.textualUploadDate.orEmpty(),
+                    replies = c.replyCount.coerceAtLeast(0),
+                    pinned = c.isPinned,
+                    byOwner = c.isChannelOwner,
+                )
+            },
+            page.second?.takeIf { it.url != null || it.id != null || it.body != null },
+        )
+    }
+
     suspend fun search(yt: YouTube, query: String): List<Hit> = withContext(Dispatchers.IO) {
         NewPipeBridge.ensureInit(yt.http)
         val service = ServiceList.YouTube
