@@ -354,6 +354,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     }
     var away by remember { mutableStateOf(false) }
     var editingId by remember(videoId) { mutableStateOf<String?>(null) }
+    // Words picked to fix with Edit: the first and last word, and what they say now.
+    var fixing by remember(videoId) { mutableStateOf<Triple<Int, Int, String>?>(null) }
     // Look up, Translate and Search on picked words.
     val textTools = rememberTextTools()
     var noteFocused by remember(videoId) { mutableStateOf(false) }
@@ -633,6 +635,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                             tv.onErase = { a, b ->
                                 app.library.edit(videoId) { it.copy(highlights = Highlights.erase(it.highlights, d.words, d::plainText, a, b)) }
                             }
+                            tv.onEditWords = { a, b, t -> fixing = Triple(a, b, t) }
                             tv.bind(d, style)
                             colors?.let { tv.applyHighlights(it, runs.orEmpty()) }
                             noted?.let { tv.applyNotes(it) }
@@ -873,6 +876,27 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     }
     if (showActions) VideoActionsSheet(videoId, onDismiss = { showActions = false })
     if (showPlayback) PlaybackSheet(app.player, onDismiss = { showPlayback = false })
+    fixing?.let { (a, b, words) ->
+        EditWordsDialog(words, onDismiss = { fixing = null }, onSave = { new ->
+            fixing = null
+            val tr = transcript ?: return@EditWordsDialog
+            val (cues, delta) = Transcripts.replaceWords(tr.cues, a, b, new)
+            val fixed = tr.copy(cues = cues)
+            app.library.saveTranscript(videoId, fixed)
+            transcript = fixed
+            // Highlights count words, so the ones after the fix move by the words added or taken out.
+            if (delta != 0) app.library.edit(videoId) { v ->
+                v.copy(highlights = v.highlights.map { h ->
+                    when {
+                        h.w0 < 0 -> h
+                        h.w0 > b -> h.copy(w0 = h.w0 + delta, w1 = h.w1 + delta)
+                        h.w1 >= a -> h.copy(w1 = (h.w1 + delta).coerceAtLeast(h.w0))
+                        else -> h
+                    }
+                })
+            }
+        })
+    }
     if (showComments) CommentsSheet(videoId, ps.value.durationSec, onSeek = { sec ->
         seek(sec)
         doc?.let { d -> d.wordAtTime(sec).takeIf { it >= 0 }?.let { tview?.scrollToWord(it) } }

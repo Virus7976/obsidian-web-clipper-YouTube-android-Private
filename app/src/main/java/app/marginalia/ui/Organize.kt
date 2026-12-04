@@ -79,6 +79,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
@@ -734,6 +735,26 @@ fun openVideoNote(ctx: android.content.Context, application: app.marginalia.Marg
 
 
 /** Asks for a name, then makes the playlist. */
+/** Fix a wrong word in the transcript. Empty takes the words out. */
+@Composable
+fun EditWordsDialog(words: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(words, androidx.compose.ui.text.TextRange(0, words.length))) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit the transcript") },
+        text = {
+            OutlinedTextField(
+                value = text, onValueChange = { text = it }, shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.focusRequester(focus), maxLines = 4,
+            )
+            androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
+        },
+        confirmButton = { TextButton(enabled = text.text.trim() != words.trim(), onClick = { onSave(text.text) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
 @Composable
 fun NewPlaylistDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
