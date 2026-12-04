@@ -89,7 +89,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         app.obsi.core.share.SharedHighlights.source = ::sharedHighlights
         app.obsi.core.share.SharedSetup.source = { app.obsi.core.share.SharedSetup.of(settings.value) }
         app.obsi.core.share.SharedStyle.source = { app.obsi.core.share.ObsiStyle.of(settings.value) }
-        app.obsi.core.share.SharedReview.due = { reviews.due(library.videos.value).map { shared(it.video, it.highlight) } }
+        app.obsi.core.share.SharedReview.due = { settings.state.value.let { st -> reviews.today(library.videos.value, st.reviewNewPerDay, st.reviewMaxPerDay) }.map { shared(it.video, it.highlight) } }
         app.obsi.core.share.SharedReview.act = { key, action -> reviews.act(key, action) }
         app.obsi.core.share.SharedSearch.source = { q ->
             app.marginalia.data.LibrarySearch.search(q, library.videos.value, playlists.all.value, subscriptions.all.value).mapNotNull { h ->

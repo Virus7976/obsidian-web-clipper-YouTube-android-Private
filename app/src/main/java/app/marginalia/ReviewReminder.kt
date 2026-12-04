@@ -51,7 +51,7 @@ object ReviewReminder {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
-        val due = app.reviews.due(app.library.videos.value)
+        val due = app.settings.state.value.let { st -> app.reviews.today(app.library.videos.value, st.reviewNewPerDay, st.reviewMaxPerDay) }
         val first = due.firstOrNull() ?: return
         val nm = app.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Review", NotificationManager.IMPORTANCE_DEFAULT))

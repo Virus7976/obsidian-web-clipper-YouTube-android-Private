@@ -25,6 +25,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
@@ -1169,6 +1170,14 @@ private fun HighlightNoteBar(
                     Icon(Icons.Rounded.Link, "Link a note", tint = scheme.onSurfaceVariant)
                 }
                 Spacer(Modifier.weight(1f))
+                // Only highlights you pick come up in Review.
+                val reviews = LocalApp.current.reviews
+                val picked = reviews.cards.collectAsState().value[h.id]?.let { it.chosen && !it.dropped } == true
+                androidx.compose.material3.FilterChip(
+                    selected = picked, onClick = { reviews.choose(h.id, !picked) },
+                    label = { Text(if (picked) "Memorizing" else "Memorize") },
+                    leadingIcon = { Icon(if (picked) Icons.Rounded.Check else androidx.compose.material.icons.Icons.Rounded.Style, null, Modifier.size(18.dp)) },
+                )
                 IconButton(onClick = onPlay, Modifier.size(40.dp)) { Icon(Icons.Rounded.PlayArrow, "Play from here", tint = scheme.onSurfaceVariant) }
                 IconButton(onClick = onDelete, Modifier.size(40.dp)) { Icon(Icons.Rounded.Delete, "Remove highlight", tint = scheme.onSurfaceVariant) }
             }
