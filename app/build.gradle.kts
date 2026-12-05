@@ -14,8 +14,8 @@ android {
         applicationId = "app.marginalia"
         minSdk = 26
         targetSdk = 36
-        versionCode = 95
-        versionName = "2.32.2"
+        versionCode = 96
+        versionName = "2.32.3"
     }
 
     // The release key never lives in the repo. GitHub passes it in through secrets (see
