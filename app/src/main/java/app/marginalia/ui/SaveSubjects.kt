@@ -31,6 +31,8 @@ class VideoSubject(private val app: MarginaliaApp, private val article: SavedVid
     override val subtitle get() = article.meta.author
     override val sourceUrl get() = article.meta.url
     override val lastClip get() = article.lastClip
+    override val notePath get() = article.notePath
+    override val noteVault get() = article.noteVault
 
     override fun build(template: ClipTemplate, settings: AppSettings, overrides: Map<String, String>, name: String?, folder: String?, vault: String?): BuiltNote =
         NoteBuilder.build(template, article, body, settings, overrides, name, folder, vault)
