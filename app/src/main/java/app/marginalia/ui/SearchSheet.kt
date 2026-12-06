@@ -1,5 +1,7 @@
 package app.marginalia.ui
 
+import app.obsi.core.ui.Dictionary
+import app.obsi.core.ui.lookUpWord
 import app.obsi.core.ai.Meaning
 import app.obsi.core.ui.findByMeaning
 import app.obsi.core.ui.rememberOtherHits
@@ -171,7 +173,7 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
                     videosWithHighlights = videos,
                     onOpen = ::open,
                 )
-            } else if (shown.isEmpty() && others.isEmpty() && !Meaning.offered(query)) {
+            } else if (shown.isEmpty() && others.isEmpty() && !Meaning.offered(query) && !Dictionary.isWord(query)) {
                 Text(
                     "Nothing matches \"${query.trim()}\". Try fewer letters, or a word from the note.",
                     Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
@@ -180,6 +182,8 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
                     // One quiet row finds your highlights by meaning, not only by their words.
                     findByMeaning(query)
+                    // One row looks the words up in the dictionary, spelled however.
+                    lookUpWord(query)
                     items(shown, key = { it.kind.name + "|" + it.videoId + "|" + it.sec + "|" + it.ref + "|" + it.title }) { h ->
                         HitRow(h) { open(h) }
                     }
