@@ -115,6 +115,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("library", app.marginalia.data.SavedVideo.serializer(), { it.meta.id }, { library.videos.value }, { library.replaceAll(it) }, library.videos))
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("channels", app.marginalia.data.Channel.serializer(), { it.url }, { subscriptions.all.value }, { subscriptions.replaceAll(it) }, subscriptions.all))
         app.obsi.core.share.DeviceSync.start(this)
+        // Picked highlights go to the vault for the Spaced Writing plugin.
+        app.obsi.core.share.ReviewShare.start(this, reviews)
         feed = app.marginalia.data.FeedStore(this, subscriptions, youtube)
         val finder = StreamFinder(youtube) { settings.value }
         audio = AudioCache(this, youtube, finder) { settings.value }
