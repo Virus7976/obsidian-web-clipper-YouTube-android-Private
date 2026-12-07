@@ -179,7 +179,11 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
                     Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
                 )
             } else {
-                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+                val list = androidx.compose.foundation.lazy.rememberLazyListState()
+                // New words start the list at the top, where the dictionary row and the best matches are. Without this
+                // the list holds on to the old first result, and the rows that come in above it stay out of sight.
+                LaunchedEffect(query, filter) { list.scrollToItem(0) }
+                LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(vertical = 8.dp)) {
                     // One quiet row finds your highlights by meaning, not only by their words.
                     findByMeaning(query)
                     // One row looks the words up in the dictionary, spelled however.
