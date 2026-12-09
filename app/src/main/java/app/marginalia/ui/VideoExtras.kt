@@ -37,6 +37,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -126,6 +128,54 @@ private fun countText(n: Int): String = when {
     else -> n.toString()
 }
 
+/** The replies opened under one comment. */
+private data class Thread(
+    val items: List<ChannelSource.Comment> = emptyList(),
+    val next: org.schabi.newpipe.extractor.Page? = null,
+    val loading: Boolean = false,
+    val failed: Boolean = false,
+)
+
+/** One comment, or a reply when [small]. Its reply count opens the replies when [onReplies] is set. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CommentRow(
+    c: ChannelSource.Comment, durationSec: Double, onSeek: (Double) -> Unit, onDismiss: () -> Unit,
+    small: Boolean = false, onReplies: (() -> Unit)? = null, repliesOpen: Boolean = false,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(vertical = if (small) 8.dp else 10.dp)) {
+        AsyncImage(c.avatar, null, contentScale = ContentScale.Crop, modifier = Modifier.size(if (small) 24.dp else 32.dp).clip(CircleShape))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                listOfNotNull(if (c.pinned) "Pinned" else null, c.author, c.ago.takeIf { it.isNotBlank() }).joinToString("  ·  "),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (c.byOwner) scheme.primary else scheme.onSurfaceVariant,
+            )
+            Text(c.text, style = MaterialTheme.typography.bodyMedium)
+            val times = remember(c.text) {
+                TimeInText.findAll(c.text).map { it.value }.distinct()
+                    .filter { durationSec <= 0 || secondsOf(it) <= durationSec }.take(6).toList()
+            }
+            if (times.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                times.forEach { t -> AssistChip(onClick = { onSeek(secondsOf(t)); onDismiss() }, label = { Text("Go to $t") }) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (c.likes > 0) Text("${countText(c.likes)} likes", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                if (c.replies > 0) {
+                    if (c.likes > 0) Text("  ·  ", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                    val label = if (repliesOpen) "Hide replies" else "${countText(c.replies)} ${if (c.replies == 1) "reply" else "replies"}"
+                    if (onReplies != null) Text(
+                        label, style = MaterialTheme.typography.labelSmall, color = scheme.primary,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = label, onClick = onReplies).padding(horizontal = 4.dp, vertical = 8.dp),
+                    ) else Text(label, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
 /** The comments under a video. A time in a comment, like 3:15, jumps there. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -147,32 +197,37 @@ internal fun CommentsSheet(videoId: String, durationSec: Double, onSeek: (Double
         }
     }
     LaunchedEffect(videoId) { load(false) }
+    // Replies, per comment: shown under it once you tap its reply count.
+    val threads = remember(videoId) { androidx.compose.runtime.mutableStateMapOf<ChannelSource.Comment, Thread>() }
+    fun loadReplies(c: ChannelSource.Comment) {
+        val t = threads[c] ?: return
+        val page = (if (t.items.isEmpty()) c.repliesPage else t.next) ?: return
+        threads[c] = t.copy(loading = true, failed = false)
+        scope.launch {
+            runCatching { ChannelSource.replies(app.youtube, videoId, page) }
+                .onSuccess { r -> threads[c]?.let { threads[c] = it.copy(items = it.items + r.items, next = r.next, loading = false) } }
+                .onFailure { threads[c]?.let { threads[c] = it.copy(loading = false, failed = true) } }
+        }
+    }
+    fun toggle(c: ChannelSource.Comment) {
+        if (threads.containsKey(c)) threads.remove(c) else { threads[c] = Thread(); loadReplies(c) }
+    }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Text("Comments", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
         LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
             items(items, key = null) { c ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                    AsyncImage(c.avatar, null, contentScale = ContentScale.Crop, modifier = Modifier.size(32.dp).clip(CircleShape))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            listOfNotNull(if (c.pinned) "Pinned" else null, c.author, c.ago.takeIf { it.isNotBlank() }).joinToString("  ·  "),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (c.byOwner) scheme.primary else scheme.onSurfaceVariant,
-                        )
-                        Text(c.text, style = MaterialTheme.typography.bodyMedium)
-                        val times = remember(c.text) {
-                            TimeInText.findAll(c.text).map { it.value }.distinct()
-                                .filter { durationSec <= 0 || secondsOf(it) <= durationSec }.take(6).toList()
+                val open = threads[c]
+                CommentRow(c, durationSec, onSeek, onDismiss, onReplies = if (c.repliesPage != null) ({ toggle(c) }) else null, repliesOpen = open != null)
+                // Its replies open right under it, a little in, like a drawer out of the comment you tapped.
+                androidx.compose.animation.AnimatedVisibility(open != null) {
+                    val t = open ?: return@AnimatedVisibility
+                    Column(Modifier.padding(start = 44.dp)) {
+                        t.items.forEach { r -> CommentRow(r, durationSec, onSeek, onDismiss, small = true) }
+                        when {
+                            t.loading -> Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator(Modifier.size(22.dp)) }
+                            t.failed -> TextButton(onClick = { loadReplies(c) }) { Text("Could not load the replies. Try again") }
+                            t.next != null -> TextButton(onClick = { loadReplies(c) }) { Text("More replies") }
                         }
-                        if (times.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            times.forEach { t -> AssistChip(onClick = { onSeek(secondsOf(t)); onDismiss() }, label = { Text("Go to $t") }) }
-                        }
-                        val bits = listOfNotNull(
-                            if (c.likes > 0) "${countText(c.likes)} likes" else null,
-                            if (c.replies > 0) "${countText(c.replies)} replies" else null,
-                        )
-                        if (bits.isNotEmpty()) Text(bits.joinToString("  ·  "), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
                     }
                 }
             }

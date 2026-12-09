@@ -207,7 +207,11 @@ object ChannelSource {
     }
 
     /** One comment under a video. */
-    class Comment(val author: String, val avatar: String, val text: String, val likes: Int, val ago: String, val replies: Int, val pinned: Boolean, val byOwner: Boolean)
+    class Comment(
+        val author: String, val avatar: String, val text: String, val likes: Int, val ago: String, val replies: Int, val pinned: Boolean, val byOwner: Boolean,
+        /** Where its replies are, or null when it has none. */
+        val repliesPage: Page? = null,
+    )
 
     /** A page of comments, and the key to the next page or null. */
     class Comments(val items: List<Comment>, val next: Page?)
@@ -219,8 +223,19 @@ object ChannelSource {
         val url = "https://www.youtube.com/watch?v=$videoId"
         val page = if (next == null) org.schabi.newpipe.extractor.comments.CommentsInfo.getInfo(service, url).let { it.relatedItems to it.nextPage }
         else org.schabi.newpipe.extractor.comments.CommentsInfo.getMoreItems(service, url, next).let { it.items to it.nextPage }
+        commentsOf(page.first, page.second)
+    }
+
+    /** The replies to a comment, a page at a time: [page] is the comment's repliesPage, then the last page's next. */
+    suspend fun replies(yt: YouTube, videoId: String, page: Page): Comments = withContext(Dispatchers.IO) {
+        NewPipeBridge.ensureInit(yt.http)
+        val more = org.schabi.newpipe.extractor.comments.CommentsInfo.getMoreItems(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId", page)
+        commentsOf(more.items, more.nextPage)
+    }
+
+    private fun commentsOf(list: List<org.schabi.newpipe.extractor.comments.CommentsInfoItem>, nextPage: Page?): Comments =
         Comments(
-            page.first.map { c ->
+            list.map { c ->
                 Comment(
                     author = c.uploaderName.orEmpty(),
                     avatar = avatarOf(c.uploaderAvatars),
@@ -232,11 +247,11 @@ object ChannelSource {
                     replies = c.replyCount.coerceAtLeast(0),
                     pinned = c.isPinned,
                     byOwner = c.isChannelOwner,
+                    repliesPage = runCatching { c.replies }.getOrNull()?.takeIf { it.url != null || it.id != null || it.body != null },
                 )
             },
-            page.second?.takeIf { it.url != null || it.id != null || it.body != null },
+            nextPage?.takeIf { it.url != null || it.id != null || it.body != null },
         )
-    }
 
     suspend fun search(yt: YouTube, query: String): List<Hit> = withContext(Dispatchers.IO) {
         NewPipeBridge.ensureInit(yt.http)
