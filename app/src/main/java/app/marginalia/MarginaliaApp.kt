@@ -118,6 +118,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         app.obsi.core.share.DeviceSync.start(this)
         // Picked highlights go to the vault for the Spaced Writing plugin.
         app.obsi.core.share.ReviewShare.start(this, reviews)
+        // A note in the vault for each word saved here, like the Spaced Writing plugin makes. Settings > AI > Word notes.
+        app.obsi.core.ai.WordNotes.start(this)
         app.obsi.core.ui.Dictionary.start(this)
         feed = app.marginalia.data.FeedStore(this, subscriptions, youtube)
         val finder = StreamFinder(youtube) { settings.value }
