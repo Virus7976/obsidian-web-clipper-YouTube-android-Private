@@ -135,7 +135,6 @@
             android:taskAffinity=""
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
-            android:turnScreenOn="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale" />
 
         <service

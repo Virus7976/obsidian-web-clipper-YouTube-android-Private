@@ -36,8 +36,9 @@ class LockScreenActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Shown when you wake the phone, like a music app. It never turns the screen on by itself: it opens as the
+        // screen goes off, so turning it on made the screen time out, open it again and light up, over and over.
         setShowWhenLocked(true)
-        setTurnScreenOn(true)
         enableEdgeToEdge()
         val app = application as MarginaliaApp
         app.player.connectService(this)
