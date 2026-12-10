@@ -479,30 +479,21 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     onClick = { app.setDone(videoId, !video.done) },
                 )
                 Group()
+                // Speed, sleep timer and loop live in one sheet, so they are one row here.
                 MenuItem(
-                    text = { Text("Speed") },
+                    text = { Text("Speed and sleep timer") },
                     leadingIcon = { Icon(Icons.Rounded.Speed, null) },
-                    trailingIcon = { Text(if (ps.value.speed == 1f) "Normal" else speedText(ps.value.speed), color = dim) },
+                    trailingIcon = {
+                        val bits = listOfNotNull(
+                            speedText(ps.value.speed).takeIf { ps.value.speed != 1f },
+                            sleepText(sleepAt).takeIf { sleepAt != 0L },
+                            "Loop".takeIf { looping },
+                        )
+                        if (bits.isNotEmpty()) Text(bits.joinToString(" · "), color = scheme.primary)
+                    },
                     onClick = { menu = false; showPlayback = true },
-                )
-                MenuItem(
-                    text = { Text("Sleep timer") },
-                    leadingIcon = { Icon(Icons.Rounded.Bedtime, null) },
-                    trailingIcon = { Text(sleepText(sleepAt), color = if (sleepAt != 0L) scheme.primary else dim) },
-                    onClick = { menu = false; showPlayback = true },
-                )
-                MenuItem(
-                    text = { Text("Loop this video") },
-                    leadingIcon = { Icon(Icons.Rounded.Repeat, null) },
-                    trailingIcon = { if (looping) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
-                    onClick = { app.player.setLoop(!looping) },
                 )
                 Group()
-                if (video.chapters.isNotEmpty()) MenuItem(
-                    text = { Text("Chapters") },
-                    leadingIcon = { Icon(Icons.Rounded.FormatListBulleted, null) },
-                    onClick = { menu = false; showChapters = true },
-                )
                 MenuItem(
                     text = { Text("About this video") },
                     leadingIcon = { Icon(Icons.Rounded.Description, null) },
@@ -514,24 +505,11 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     onClick = { menu = false; showComments = true },
                 )
                 Group()
+                // Watch later, the queue, playlists, tags and audio are all in this one sheet.
                 MenuItem(
-                    text = { Text("Watch later") },
-                    leadingIcon = { Icon(Icons.Rounded.WatchLater, null) },
-                    trailingIcon = { if (later) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
-                    onClick = {
-                        if (later) app.playlists.removeVideo(WATCH_LATER, videoId)
-                        else { app.playlists.watchLater(); app.playlists.addVideo(WATCH_LATER, videoId) }
-                    },
-                )
-                MenuItem(
-                    text = { Text("Add to queue") },
-                    leadingIcon = { Icon(Icons.Rounded.QueueMusic, null) },
-                    trailingIcon = { if (videoId in queued) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
-                    onClick = { if (videoId in queued) app.queue.remove(videoId) else app.queue.add(videoId) },
-                )
-                MenuItem(
-                    text = { Text("Playlists, tags and audio") },
+                    text = { Text("Save to a list") },
                     leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, null) },
+                    trailingIcon = { if (later || videoId in queued) Icon(Icons.Rounded.Check, "Saved", tint = scheme.primary) },
                     onClick = { menu = false; showActions = true },
                 )
                 Group()
@@ -546,14 +524,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     onClick = { menu = false; openInYouTube(ctx, videoId, ps.value.positionSec) },
                 )
                 MenuItem(
-                    text = { Text("Share the link") },
+                    text = { Text("Share") },
                     leadingIcon = { Icon(Icons.Rounded.Share, null) },
                     onClick = { menu = false; shareVideoLink(ctx, video.meta.title, videoId, ps.value.positionSec) },
-                )
-                MenuItem(
-                    text = { Text("Copy the link") },
-                    leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
-                    onClick = { menu = false; copyVideoLink(ctx, videoId, ps.value.positionSec) },
                 )
                 }
             }
@@ -609,6 +582,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                             }
                             tv.currentColor = settings.highlightColor
                             tv.onAway = { away = it && settings.autoScroll }
+                            // The bottom bar sits over the text. A spoken word behind it is out of sight, so Back to now shows.
+                            tv.bottomCover = if (!headerHidden && !barsOff && editingId == null) (76 * tv.resources.displayMetrics.density).toInt() else 0
                             tv.onTapWord = { w ->
                                 val h = Highlights.at(video.highlights, w)
                                 when {
@@ -751,13 +726,17 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         )
         // It only shows when the spoken word is out of sight. Scrolled away, but still looking at it, there is nothing to go back to.
         var wordOffScreen by remember { mutableStateOf(true) }
-        LaunchedEffect(away) {
-            while (away) {
+        // With Follow off the page never moves by itself, so the spoken word is watched all the time.
+        val watching = away || !settings.autoScroll
+        LaunchedEffect(watching) {
+            while (watching) {
                 wordOffScreen = tview?.isVisible(activeWord)?.not() ?: true
                 delay(250)
             }
         }
-        val offerNow = away && wordOffScreen && settings.autoScroll && editingId == null && !watchFull
+        // Follow on: shows after you scroll away. Follow off: shows whenever the spoken word is out of sight,
+        // and a tap jumps there once without turning Follow on.
+        val offerNow = watching && activeWord >= 0 && wordOffScreen && editingId == null && !watchFull
         AnimatedVisibility(
             visible = offerNow,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = bottomGap),

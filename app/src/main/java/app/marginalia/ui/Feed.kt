@@ -151,6 +151,7 @@ fun LazyListScope.feedTab(
             progress = frac,
             onOptions = { onOptions(v.meta.id) }, onQueue = { onQueue(v.meta.id) },
             onLongClick = { onOptions(v.meta.id) },
+            onChannel = v.channelUrl.takeIf { it.isNotBlank() }?.let { url -> { onOpenChannel(url) } },
         ) { onOpenVideo(v.meta.id) }
     }
 }
@@ -168,6 +169,8 @@ fun ChannelVideoRow(
     onOptions: (() -> Unit)? = null,
     onQueue: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    /** Set to open the channel when its picture or name is tapped, not the video. */
+    onChannel: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -194,7 +197,10 @@ fun ChannelVideoRow(
         }
         Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            if (showChannel) Row(verticalAlignment = Alignment.CenterVertically) {
+            if (showChannel) Row(
+                (if (onChannel != null) Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onChannel).padding(end = 6.dp, top = 2.dp, bottom = 2.dp) else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 if (avatar.isNotBlank()) { Avatar(avatar, 24); Spacer(Modifier.width(8.dp)) }
                 Column {
                     if (v.channelName.isNotBlank()) Text(
