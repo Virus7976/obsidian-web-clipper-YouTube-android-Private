@@ -1,4 +1,5 @@
 package app.marginalia.ui
+import app.obsi.core.ui.MenuDivider
 import app.obsi.core.ui.TagIdeasRow
 import app.obsi.core.R as CoreR
 
@@ -65,6 +66,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BorderColor
 import androidx.compose.material.icons.rounded.Close
@@ -246,7 +250,12 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     LaunchedEffect(videoId) {
         // A highlight picked in search starts at that highlight, even near the end.
         val start = app.pendingSeek.value?.takeIf { it.first == videoId }?.second ?: video.resumeSec
+        // The queue already moved on from this video while the screen was away: never load it back over the new one.
+        val moved = app.queueMoved.value
+        if (moved?.first == videoId && app.player.state.value.videoId == moved.second) return@LaunchedEffect
         app.player.load(videoId, video.meta.title, video.meta.author, start)
+        // A video you start from the queue comes off it, so the queue goes on to the next one.
+        app.queue.remove(videoId)
     }
 
     // Fetch transcript, chapters and the publish date.
@@ -451,10 +460,10 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     ) { menu = false; app.player.setVideo(!watching) },
                     QuickAction("done", "Done", Icons.Rounded.TaskAlt, on = video.done) { app.setDone(videoId, !video.done) },
                     QuickAction("note", "Note", Icons.Rounded.Sell) { menu = false; showActions = true },
-                    QuickAction("about", "About", Icons.Rounded.Description) { menu = false; showAbout = true },
+                    QuickAction("about", "About", Icons.Outlined.Description) { menu = false; showAbout = true },
                     QuickAction("youtube", "YouTube", Icons.Rounded.OpenInNew) { menu = false; openInYouTube(ctx, videoId, ps.value.positionSec) },
                     QuickAction("channel", "Channel", Icons.Rounded.Person) { menu = false; nav.openChannelOfVideo(videoId) },
-                    QuickAction("share", "Share", Icons.Rounded.Share) { menu = false; shareVideoLink(ctx, video.meta.title, videoId, ps.value.positionSec) },
+                    QuickAction("share", "Share", Icons.Outlined.Share) { menu = false; shareVideoLink(ctx, video.meta.title, videoId, ps.value.positionSec) },
                     QuickAction("copy", "Copy link", Icons.Rounded.ContentCopy) { menu = false; copyVideoLink(ctx, videoId, ps.value.positionSec) },
                     QuickAction("speed", "Speed", Icons.Rounded.Speed) { menu = false; showPlayback = true },
                     QuickAction("sleep", "Sleep", Icons.Rounded.Bedtime, on = app.player.sleepAt.value != 0L) { menu = false; showPlayback = true },
@@ -471,12 +480,20 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 val queued by app.queue.ids.collectAsState()
                 val later = lists.firstOrNull { it.id == WATCH_LATER }?.videoIds?.contains(videoId) == true
                 val dim = scheme.onSurfaceVariant
-                @Composable fun Group() = androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                @Composable fun Group() = MenuDivider()
+                // Three groups, like a system menu: this video, watching it, leaving the app.
                 MenuItem(
                     text = { Text("Mark as done") },
                     leadingIcon = { Icon(Icons.Rounded.TaskAlt, null) },
                     trailingIcon = { if (video.done) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
                     onClick = { app.setDone(videoId, !video.done) },
+                )
+                // Watch later, the queue, playlists, tags and audio are all in this one sheet.
+                MenuItem(
+                    text = { Text("Save to a list") },
+                    leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, null) },
+                    trailingIcon = { if (later || videoId in queued) Icon(Icons.Rounded.Check, "Saved", tint = scheme.primary) },
+                    onClick = { menu = false; showActions = true },
                 )
                 Group()
                 // Speed, sleep timer and loop live in one sheet, so they are one row here.
@@ -493,10 +510,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     },
                     onClick = { menu = false; showPlayback = true },
                 )
-                Group()
                 MenuItem(
                     text = { Text("About this video") },
-                    leadingIcon = { Icon(Icons.Rounded.Description, null) },
+                    leadingIcon = { Icon(Icons.Outlined.Description, null) },
                     onClick = { menu = false; showAbout = true },
                 )
                 MenuItem(
@@ -505,17 +521,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     onClick = { menu = false; showComments = true },
                 )
                 Group()
-                // Watch later, the queue, playlists, tags and audio are all in this one sheet.
-                MenuItem(
-                    text = { Text("Save to a list") },
-                    leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, null) },
-                    trailingIcon = { if (later || videoId in queued) Icon(Icons.Rounded.Check, "Saved", tint = scheme.primary) },
-                    onClick = { menu = false; showActions = true },
-                )
-                Group()
                 MenuItem(
                     text = { Text("Go to ${video.meta.author.ifBlank { "the channel" }}", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-                    leadingIcon = { Icon(Icons.Rounded.Person, null) },
+                    leadingIcon = { Icon(Icons.Outlined.Person, null) },
                     onClick = { menu = false; nav.openChannelOfVideo(videoId) },
                 )
                 MenuItem(
@@ -525,7 +533,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 )
                 MenuItem(
                     text = { Text("Share") },
-                    leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                    leadingIcon = { Icon(Icons.Outlined.Share, null) },
                     onClick = { menu = false; shareVideoLink(ctx, video.meta.title, videoId, ps.value.positionSec) },
                 )
                 }

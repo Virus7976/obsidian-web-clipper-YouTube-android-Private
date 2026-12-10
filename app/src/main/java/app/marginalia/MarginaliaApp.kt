@@ -77,8 +77,12 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
     /** True while the app is on screen. */
     @Volatile var inForeground = false
 
-    /** Fires with the video id when the queue starts the next video by itself. */
-    val advanced = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 1)
+    /**
+     * The last time the queue moved on by itself: the video that ended, and the one it started. Kept (not a
+     * one-off signal), so a screen built again later, after the screen was off, still moves to the new video
+     * instead of loading the old one over it.
+     */
+    val queueMoved = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
 
     override fun onCreate() {
         super.onCreate()
@@ -126,7 +130,11 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         audio = AudioCache(this, youtube, finder) { settings.value }
         player = PlayerHost(this, finder) { settings.value }
         player.cache = audio
-        player.onEnded = { player.state.value.videoId?.let { markWatched(it); autoClip(it) }; if (!player.sleepAtEndHit()) playNextInQueue() }
+        player.onEnded = {
+            val ended = player.state.value.videoId
+            ended?.let { markWatched(it); autoClip(it) }
+            if (!player.sleepAtEndHit()) playNextInQueue(ended)
+        }
         player.onWatched = { markWatched(it); autoClip(it) }
         player.onPosition = { id, sec -> library.edit(id) { it.copy(positionSec = sec, playedAt = System.currentTimeMillis()) } }
 
@@ -206,13 +214,17 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         return true
     }
 
-    /** Starts the next queued video. Skips ids that are no longer in the library. */
-    fun playNextInQueue() {
+    /**
+     * Starts the next queued video. Skips ids that are no longer in the library, and the video that just
+     * ended (it is still in the queue when you started it from there), so the same video never plays again.
+     */
+    fun playNextInQueue(ended: String? = null) {
         while (true) {
             val id = queue.pop() ?: return
+            if (id == ended) continue
             val v = library.get(id) ?: continue
             player.load(id, v.meta.title, v.meta.author, 0.0, force = true)
-            advanced.tryEmit(id)
+            if (ended != null) queueMoved.value = ended to id
             return
         }
     }

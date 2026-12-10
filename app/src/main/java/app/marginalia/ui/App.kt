@@ -175,8 +175,9 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
             }
             // When the queue starts the next video, the open reader follows it.
             androidx.compose.runtime.LaunchedEffect(Unit) {
-                app.advanced.collect { id ->
-                    if (stack.last() is Screen.Reader) stack[stack.lastIndex] = Screen.Reader(id)
+                app.queueMoved.collect { moved ->
+                    val (from, to) = moved ?: return@collect
+                    if ((stack.last() as? Screen.Reader)?.id == from) stack[stack.lastIndex] = Screen.Reader(to)
                 }
             }
             val spring = LocalSpring.current
