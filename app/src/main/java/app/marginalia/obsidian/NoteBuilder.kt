@@ -39,7 +39,9 @@ object NoteBuilder {
             .replace("{text}", styled(h, settings))
             .replace("{time}", YouTube.formatTime(h.startSec))
             .replace("{link}", timeLink(video.meta.id, h.startSec))
-        return (if (h.note.isBlank()) body else body + "\n\n" + h.note.trim()) + tagText(h)
+        val ctx = app.obsi.core.ai.HighlightContext.markdown(h.about)
+        val withCtx = if (ctx.isEmpty()) body else body + "\n\n" + ctx
+        return (if (h.note.isBlank()) withCtx else withCtx + "\n\n" + h.note.trim()) + tagText(h)
     }
 
     /** The tags of one highlight as Obsidian tags, after a space. Empty when it has none. */

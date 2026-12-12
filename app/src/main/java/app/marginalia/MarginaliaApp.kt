@@ -124,6 +124,20 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         app.obsi.core.share.ReviewShare.start(this, reviews)
         // A note in the vault for each word saved here, like the Spaced Writing plugin makes. Settings > AI > Word notes.
         app.obsi.core.ai.WordNotes.start(this)
+        // Context under each new highlight, written once by AI. Settings > AI > Highlight context.
+        app.obsi.core.ai.HighlightContext.host = object : app.obsi.core.ai.HighlightContext.Host {
+            override fun items() = library.videos.value.filter { it.highlights.isNotEmpty() }.map { v ->
+                app.obsi.core.ai.HighlightContext.Item(v.meta.id, v.meta.title, v.meta.author, "video", v.highlights)
+            }
+            override fun doc(itemId: String): app.obsi.core.data.TranscriptDoc? {
+                val v = library.get(itemId) ?: return null
+                val tr = library.loadTranscript(itemId) ?: return null
+                return app.obsi.core.data.TranscriptDoc.build(tr.cues, v.chapters, settings.value.lineLength, false)
+            }
+            override fun save(itemId: String, highlightId: String, about: String) =
+                library.edit(itemId) { v -> v.copy(highlights = v.highlights.map { if (it.id == highlightId) it.copy(about = about) else it }) }
+        }
+        app.obsi.core.ai.HighlightContext.start(this, library.videos)
         app.obsi.core.ui.Dictionary.start(this)
         feed = app.marginalia.data.FeedStore(this, subscriptions, youtube)
         val finder = StreamFinder(youtube) { settings.value }
@@ -256,7 +270,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
     private fun shared(v: app.marginalia.data.SavedVideo, h: app.obsi.core.data.Highlight) = app.obsi.core.share.SharedHighlight(
         app = app.obsi.core.ObsiApp.Tube, itemId = v.meta.id, itemTitle = v.meta.title, text = h.text, note = h.note,
         color = HighlightColors.getOrNull(h.color)?.ui ?: 0xFFF2C14E, at = h.startSec.toString(),
-        place = YouTube.formatTime(h.startSec), created = h.createdAt.takeIf { it > 0 } ?: v.addedAt, tags = h.tags, key = h.id,
+        place = YouTube.formatTime(h.startSec), created = h.createdAt.takeIf { it > 0 } ?: v.addedAt, tags = h.tags, key = h.id, about = h.about,
     )
 
     private fun seedFromBundledClipperSettings() {
