@@ -39,7 +39,7 @@ object NoteBuilder {
             .replace("{text}", styled(h, settings))
             .replace("{time}", YouTube.formatTime(h.startSec))
             .replace("{link}", timeLink(video.meta.id, h.startSec))
-        val ctx = app.obsi.core.ai.HighlightContext.markdown(h.about)
+        val ctx = app.obsi.core.ai.HighlightContext.markdown(h.about, settings.contextInNote)
         val withCtx = if (ctx.isEmpty()) body else body + "\n\n" + ctx
         return (if (h.note.isBlank()) withCtx else withCtx + "\n\n" + h.note.trim()) + tagText(h)
     }

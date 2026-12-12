@@ -54,6 +54,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         private set
 
     val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    private val noteUpdates = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
 
     override val recentTags: kotlinx.coroutines.flow.StateFlow<List<String>> by lazy {
         settings.state.map { it.recentTags }.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, settings.value.recentTags)
@@ -134,8 +135,17 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
                 val tr = library.loadTranscript(itemId) ?: return null
                 return app.obsi.core.data.TranscriptDoc.build(tr.cues, v.chapters, settings.value.lineLength, false)
             }
-            override fun save(itemId: String, highlightId: String, about: String) =
+            override fun save(itemId: String, highlightId: String, about: String) {
                 library.edit(itemId) { v -> v.copy(highlights = v.highlights.map { if (it.id == highlightId) it.copy(about = about) else it }) }
+                // A video already in the vault gets the context in its note a few seconds later.
+                if (!settings.value.keepNotesUpdated || (library.get(itemId)?.clippedAt ?: 0L) <= 0L) return
+                noteUpdates[itemId]?.cancel()
+                noteUpdates[itemId] = appScope.launch {
+                    kotlinx.coroutines.delay(6_000)
+                    runCatching { app.marginalia.obsidian.AutoClip.run(this@MarginaliaApp, itemId, onlyExisting = true) }
+                        .onFailure { android.util.Log.w("ObsiTube", "note update failed", it) }
+                }
+            }
         }
         app.obsi.core.ai.HighlightContext.start(this, library.videos)
         app.obsi.core.ui.Dictionary.start(this)
