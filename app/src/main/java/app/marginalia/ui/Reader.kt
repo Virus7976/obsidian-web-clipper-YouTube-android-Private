@@ -1,4 +1,6 @@
 package app.marginalia.ui
+import app.obsi.core.ui.ColourGuideMenuItem
+import app.obsi.core.ui.ColourPicker
 import app.obsi.core.ai.HighlightContext
 import androidx.compose.material.icons.rounded.Hub
 import app.obsi.core.ui.MenuDivider
@@ -501,6 +503,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                         onClick = { menu = false; HighlightContext.makeNow(ctx, video.meta.id) },
                     )
                 }
+                ColourGuideMenuItem { menu = false }
                 // Watch later, the queue, playlists, tags and audio are all in this one sheet.
                 MenuItem(
                     text = { Text("Save to a list") },
@@ -1160,7 +1163,7 @@ private fun HighlightNoteBar(
             }
             TagIdeasRow(h.text, suggestTags, tags, { addTag(it) }, open = tagMode, note = text, writing = (noteFocus && imeUp) || linking)
             if (colorOpen) {
-                ColorDots(h.color, Modifier.fillMaxWidth()) { onColor(it); colorOpen = false }
+                ColourPicker(h.color, h.text, Modifier.fillMaxWidth()) { onColor(it); colorOpen = false }
                 // Fill, underline or a wavy line, like a pen on paper.
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                     listOf("Fill", "Underline", "Wavy").forEachIndexed { i, label ->
