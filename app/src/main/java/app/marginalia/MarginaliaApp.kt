@@ -138,7 +138,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
             override fun saveWeb(itemId: String, made: Map<String, app.obsi.core.ai.HighlightContext.Made>) {
                 library.edit(itemId) { x -> x.copy(highlights = x.highlights.map { h ->
                     val m = made[h.id] ?: return@map h
-                    h.copy(about = m.about, links = m.links, tags = if (h.tags.isEmpty()) m.tags else h.tags)
+                    h.copy(about = m.about, headline = m.headline, links = m.links, tags = if (h.tags.isEmpty()) m.tags else h.tags)
                 }) }
                 // Already in the vault: the note gets the web a few seconds later.
                 if (!settings.value.keepNotesUpdated || (library.get(itemId)?.clippedAt ?: 0L) <= 0L) return
@@ -284,7 +284,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
     private fun shared(v: app.marginalia.data.SavedVideo, h: app.obsi.core.data.Highlight) = app.obsi.core.share.SharedHighlight(
         app = app.obsi.core.ObsiApp.Tube, itemId = v.meta.id, itemTitle = v.meta.title, text = h.text, note = h.note,
         color = HighlightColors.getOrNull(h.color)?.ui ?: 0xFFF2C14E, at = h.startSec.toString(),
-        place = YouTube.formatTime(h.startSec), created = h.createdAt.takeIf { it > 0 } ?: v.addedAt, tags = h.tags, key = h.id, about = h.about,
+        place = YouTube.formatTime(h.startSec), created = h.createdAt.takeIf { it > 0 } ?: v.addedAt, tags = h.tags, key = h.id, about = h.about, headline = h.headline,
     )
 
     private fun seedFromBundledClipperSettings() {
