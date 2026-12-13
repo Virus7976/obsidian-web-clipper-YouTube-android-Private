@@ -1,4 +1,6 @@
 package app.marginalia.ui
+import app.obsi.core.ai.HighlightContext
+import androidx.compose.material.icons.rounded.Hub
 import app.obsi.core.ui.MenuDivider
 import app.obsi.core.ui.TagIdeasRow
 import app.obsi.core.R as CoreR
@@ -369,6 +371,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     // Look up, Translate and Search on picked words.
     val textTools = rememberTextTools()
     var noteFocused by remember(videoId) { mutableStateOf(false) }
+    // The highlight just made, so its note can open with the keyboard up (Settings > Highlights).
+    var justMade by remember(videoId) { mutableStateOf<String?>(null) }
     LaunchedEffect(settings.autoScroll) { if (!settings.autoScroll) away = false }
     // The spoken word changes several times a second. It goes straight to the text view, so this
     // whole screen does not redraw for it.
@@ -487,6 +491,11 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     leadingIcon = { Icon(Icons.Rounded.TaskAlt, null) },
                     trailingIcon = { if (video.done) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
                     onClick = { app.setDone(videoId, !video.done) },
+                )
+                if (video.highlights.any { it.text.isNotBlank() } && HighlightContext.allowed(ctx)) MenuItem(
+                    text = { Text("Make context") },
+                    leadingIcon = { Icon(Icons.Rounded.Hub, null) },
+                    onClick = { menu = false; HighlightContext.makeNow(ctx, video.meta.id) },
                 )
                 // Watch later, the queue, playlists, tags and audio are all in this one sheet.
                 MenuItem(
@@ -611,6 +620,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                                 // open the note bar on the highlight that was just made, with handles on it
                                 val made = next.firstOrNull { it.w0 == minOf(a, b) && it.w1 == maxOf(a, b) }
                                 editingId = made?.id
+                                justMade = made?.id
                                 if (made != null) tv.post { tv.startResize(made.id, made.w0..made.w1) }
                             }
                             tv.onResize = { id, a, b ->
@@ -652,6 +662,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     HighlightNoteBar(
                         itemId = videoId,
                         h = h,
+                        focusNow = settings.noteAfterHighlight && h.id == justMade && h.note.isBlank(),
                         onNote = { text -> app.library.edit(videoId) { v -> v.copy(highlights = v.highlights.map { if (it.id == h.id) it.copy(note = text) else it }) } },
                         tags = h.tags,
                         onTags = { t -> app.library.edit(videoId) { v -> v.copy(highlights = v.highlights.map { if (it.id == h.id) it.copy(tags = t) else it }) } },
@@ -1041,6 +1052,7 @@ private fun SaveWhenIdle(text: String, saved: String, onSave: (String) -> Unit) 
 private fun HighlightNoteBar(
     itemId: String,
     h: Highlight,
+    focusNow: Boolean = false,
     onNote: (String) -> Unit,
     tags: List<String>,
     onTags: (List<String>) -> Unit,
@@ -1094,6 +1106,12 @@ private fun HighlightNoteBar(
                 IconButton(onClick = { onNote(text); onClose() }) { Icon(Icons.Rounded.Check, "Done", tint = scheme.primary) }
             }
             app.obsi.core.ui.HighlightAbout(itemId, h)
+            val noteFocusReq = remember(h.id) { androidx.compose.ui.focus.FocusRequester() }
+            val keys = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+            // A new highlight with "Write a note right away" on: the note box takes the keyboard, so the keyboard's mic is one tap away.
+            LaunchedEffect(h.id, focusNow) {
+                if (focusNow) { kotlinx.coroutines.delay(300); runCatching { noteFocusReq.requestFocus() }; keys?.show() }
+            }
             androidx.compose.foundation.text.BasicTextField(
                 value = text,
                 onValueChange = { v ->
@@ -1101,7 +1119,7 @@ private fun HighlightNoteBar(
                     if (vault != null && v.endsWith("[[") && !text.endsWith("[[")) { linkTyped = true; linking = true }
                     text = v
                 },
-                modifier = Modifier.fillMaxWidth().heightIn(max = fieldMax).onFocusChanged { noteFocus = it.isFocused },
+                modifier = Modifier.fillMaxWidth().heightIn(max = fieldMax).focusRequester(noteFocusReq).onFocusChanged { noteFocus = it.isFocused },
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(scheme.primary),
                 minLines = 3,
