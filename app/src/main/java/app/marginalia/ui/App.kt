@@ -256,6 +256,8 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                 }
             }
             }
+            // Long jobs, like making context, show over every screen while they run.
+            JobsBar()
         }
     }
 }
