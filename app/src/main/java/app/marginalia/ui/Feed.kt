@@ -29,6 +29,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
@@ -71,6 +73,12 @@ fun LazyListScope.feedTab(
     onOptions: (String) -> Unit,
     onQueue: (String) -> Unit,
     onFind: () -> Unit,
+    /** Null when not picking. Otherwise the videos picked so far. */
+    picked: Set<String>? = null,
+    onPick: (String) -> Unit = {},
+    onStartPick: () -> Unit = {},
+    onPlayAll: (List<app.marginalia.data.VideoMeta>) -> Unit = {},
+    unwatched: (List<app.marginalia.data.VideoMeta>) -> List<app.marginalia.data.VideoMeta> = { it },
 ) {
     if (subs.isEmpty()) {
         item("feed-empty") {
@@ -134,6 +142,10 @@ fun LazyListScope.feedTab(
             else -> true
         }
     }
+    val toPlay = unwatched(shown.take(150).map { it.meta })
+    if (shown.isNotEmpty()) item("feed-play") {
+        PlayAllRow(if (toPlay.isEmpty()) null else "Play ${toPlay.size} unwatched", onPlay = { onPlayAll(toPlay) }, onPick = onStartPick)
+    }
     if (shown.isEmpty() && !busy && feed.updatedAt != 0L) {
         item("feed-none") {
             Text(
@@ -150,9 +162,10 @@ fun LazyListScope.feedTab(
             avatar = subs.firstOrNull { it.url == v.channelUrl }?.avatar.orEmpty(),
             progress = frac,
             onOptions = { onOptions(v.meta.id) }, onQueue = { onQueue(v.meta.id) },
-            onLongClick = { onOptions(v.meta.id) },
-            onChannel = v.channelUrl.takeIf { it.isNotBlank() }?.let { url -> { onOpenChannel(url) } },
-        ) { onOpenVideo(v.meta.id) }
+            onLongClick = { if (picked == null) onStartPick(); onPick(v.meta.id) },
+            onChannel = v.channelUrl.takeIf { it.isNotBlank() && picked == null }?.let { url -> { onOpenChannel(url) } },
+            picked = picked?.let { v.meta.id in it },
+        ) { if (picked != null) onPick(v.meta.id) else onOpenVideo(v.meta.id) }
     }
 }
 
@@ -171,6 +184,8 @@ fun ChannelVideoRow(
     onLongClick: (() -> Unit)? = null,
     /** Set to open the channel when its picture or name is tapped, not the video. */
     onChannel: (() -> Unit)? = null,
+    /** Null when not picking. Otherwise whether this one is picked: a tick shows on the picture. */
+    picked: Boolean? = null,
     onClick: () -> Unit,
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -190,6 +205,17 @@ fun ChannelVideoRow(
                 Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xB3000000)).padding(horizontal = 6.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.labelSmall, color = Color.White,
             )
+            if (picked != null) Box(
+                Modifier.matchParentSize().clip(RoundedCornerShape(14.dp))
+                    .background(if (picked) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else Color(0x33000000)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape)
+                        .background(if (picked) MaterialTheme.colorScheme.primary else Color(0x99000000)),
+                    contentAlignment = Alignment.Center,
+                ) { if (picked) Icon(Icons.Rounded.Check, "Picked", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onPrimary) }
+            }
             if (progress > 0f) Box(
                 Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp).height(4.dp)
                     .clip(CircleShape).background(Color(0x66000000)),
@@ -216,7 +242,23 @@ fun ChannelVideoRow(
             }
         }
         // One quiet three-dot button at the end, like every other list. Everything else is in its menu.
-        if (onOptions != null) MoreButton(onOptions)
+        if (onOptions != null && picked == null) MoreButton(onOptions)
+    }
+}
+
+/** "Play all" and "Pick" above a list of videos. [playLabel] null hides Play: nothing left to watch. */
+@Composable
+fun PlayAllRow(playLabel: String?, onPlay: () -> Unit, onPick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (playLabel != null) Button(onClick = onPlay, shapes = ButtonDefaults.shapes()) {
+            Icon(Icons.Rounded.PlayArrow, null, Modifier.padding(end = 6.dp).size(20.dp)); Text(playLabel)
+        }
+        androidx.compose.material3.OutlinedButton(onClick = onPick, shapes = ButtonDefaults.shapes()) {
+            Icon(Icons.Rounded.Checklist, null, Modifier.padding(end = 6.dp).size(20.dp)); Text("Pick")
+        }
     }
 }
 

@@ -139,6 +139,8 @@ fun HomeScreen(
     var newPlaylistOpen by remember { mutableStateOf(false) }
     var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var feedFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("all") }
+    /** Null when not picking. Otherwise the feed videos picked so far, in the order picked. */
+    var feedPicked by remember { mutableStateOf<List<String>?>(null) }
     var addInitial by remember { mutableStateOf<String?>(null) }
     val subs by app.subscriptions.all.collectAsState()
     val feed by app.feed.state.collectAsState()
@@ -174,9 +176,10 @@ fun HomeScreen(
     val showFeed = tab == "feed"
     val showQueue = tab == "queue"
     LaunchedEffect(tab, subs.size) { if (tab == "feed") app.feed.refresh() }
-    OnChanged(tab) { query = ""; page = null }
-    androidx.activity.compose.BackHandler(enabled = query.isNotEmpty() || page != null || openPlaylist != null) {
+    OnChanged(tab) { query = ""; page = null; feedPicked = null }
+    androidx.activity.compose.BackHandler(enabled = query.isNotEmpty() || page != null || openPlaylist != null || feedPicked != null) {
         when {
+            feedPicked != null -> feedPicked = null
             query.isNotEmpty() -> query = ""
             openPlaylist != null -> openPlaylist = null
             else -> page = null
@@ -330,6 +333,11 @@ fun HomeScreen(
                 } },
                 onOpenVideo = onOpen, onOpenChannel = nav.openChannel,
                 onFind = { addInitial = null; addOpen = true },
+                picked = feedPicked?.toSet(),
+                onPick = { id -> feedPicked = feedPicked?.let { if (id in it) it - id else it + id } },
+                onStartPick = { feedPicked = emptyList() },
+                onPlayAll = { list -> app.playAll(list)?.let(onOpen) },
+                unwatched = { app.unwatched(it) },
             )
             if (showQueue) queueTab(
                 queue = if (query.isBlank()) queue else queue.filter { id -> videos.firstOrNull { it.meta.id == id }?.matchesQuery(query) == true },
@@ -443,6 +451,18 @@ fun HomeScreen(
         actionsFor?.let { id -> VideoActionsSheet(id, inPlaylist = actionsInPlaylist, pending = actionsMeta, onDismiss = { actionsFor = null }) }
 
         StatusBarScrim()
+        // Picking feed videos: what to do with them sits at the top, like Android's own picking bar.
+        val pickedMetas = { feedPicked.orEmpty().mapNotNull { id -> feed.items.firstOrNull { it.meta.id == id }?.meta } }
+        PickBar(
+            picking = feedPicked != null, count = feedPicked?.size ?: 0,
+            onCancel = { feedPicked = null },
+            onQueue = {
+                app.queueAll(pickedMetas()); feedPicked = null
+                android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onPlay = { val m = pickedMetas(); feedPicked = null; app.playAll(m)?.let(onOpen) },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
         // The mini player rests on the tab bar, like Apple Music: what plays, then where you can go.
         val tabbed = visibleTabs.size > 1
         HomeDock(

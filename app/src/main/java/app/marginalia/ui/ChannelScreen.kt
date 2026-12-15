@@ -67,6 +67,9 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
     var query by androidx.compose.runtime.saveable.rememberSaveable(url) { mutableStateOf("") }
     var actionsFor by remember { mutableStateOf<String?>(null) }
     var actionsMeta by remember { mutableStateOf<app.marginalia.data.VideoMeta?>(null) }
+    /** Null when not picking. Otherwise the videos picked so far, in the order picked. */
+    var picked by remember(url) { mutableStateOf<List<String>?>(null) }
+    androidx.activity.compose.BackHandler(enabled = picked != null) { picked = null }
 
     LaunchedEffect(url) {
         if (cached != null) return@LaunchedEffect
@@ -129,6 +132,14 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
                 }
                 item("search") { SearchField(query, { query = it }, "Search this channel") }
                 val shown = if (query.isBlank()) videos else videos.filter { matchesQuery(query, it.meta.title) }
+                if (shown.isNotEmpty()) item("play") {
+                    val toPlay = app.unwatched(shown.map { it.meta })
+                    PlayAllRow(
+                        if (toPlay.isEmpty()) null else if (toPlay.size == shown.size) "Play all" else "Play ${toPlay.size} unwatched",
+                        onPlay = { app.playAll(toPlay)?.let { nav.openVideo(it) } },
+                        onPick = { picked = emptyList() },
+                    )
+                }
                 if (query.isNotBlank() && more) item("searching") {
                     Text(
                         "Looking through the rest of the channel…", Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
@@ -141,8 +152,12 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
                         v, showChannel = false, saved = v.meta.id in inLibrary,
                         onOptions = options,
                         onQueue = { scope.launch { if (app.addToLibrary(v.meta.id)) { app.queue.add(v.meta.id); android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show() } } },
-                        onLongClick = options,
-                    ) { nav.openVideo(v.meta.id) }
+                        onLongClick = { picked = (picked ?: emptyList()).let { p -> if (v.meta.id in p) p - v.meta.id else p + v.meta.id } },
+                        picked = picked?.let { v.meta.id in it },
+                    ) {
+                        val p = picked
+                        if (p != null) picked = if (v.meta.id in p) p - v.meta.id else p + v.meta.id else nav.openVideo(v.meta.id)
+                    }
                 }
                 if (shown.isEmpty() && !more) item("none") {
                     Text(if (query.isBlank()) "No videos found on this channel." else "No video matches \"$query\".", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -168,5 +183,16 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
             }
         }
         StatusBarScrim()
+        val pickedMetas = { picked.orEmpty().mapNotNull { id -> videos.firstOrNull { it.meta.id == id }?.meta } }
+        PickBar(
+            picking = picked != null, count = picked?.size ?: 0,
+            onCancel = { picked = null },
+            onQueue = {
+                app.queueAll(pickedMetas()); picked = null
+                android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onPlay = { val m = pickedMetas(); picked = null; app.playAll(m)?.let { nav.openVideo(it) } },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
     }
 }

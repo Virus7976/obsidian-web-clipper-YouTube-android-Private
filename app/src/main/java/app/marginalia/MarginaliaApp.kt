@@ -280,6 +280,33 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
      * Starts the next queued video. Skips ids that are no longer in the library, and the video that just
      * ended (it is still in the queue when you started it from there), so the same video never plays again.
      */
+    /** Puts these videos in the library when they are not there yet. The queue plays only library videos. */
+    private fun keepAll(metas: List<app.marginalia.data.VideoMeta>) {
+        val now = System.currentTimeMillis()
+        metas.forEach { m -> if (library.get(m.id) == null) library.upsert(app.marginalia.data.SavedVideo(meta = m, addedAt = now)) }
+    }
+
+    /** Videos not watched yet, in the order given. */
+    fun unwatched(metas: List<app.marginalia.data.VideoMeta>) = metas.filter { library.get(it.id)?.done != true }
+
+    /**
+     * Play these one after another: the first plays now, the rest go to the front of the queue, in order.
+     * Returns the first, for the caller to open.
+     */
+    fun playAll(metas: List<app.marginalia.data.VideoMeta>): String? {
+        val list = metas.distinctBy { it.id }
+        val first = list.firstOrNull() ?: return null
+        keepAll(list)
+        queue.putFirst(list.drop(1).map { it.id })
+        return first.id
+    }
+
+    /** Adds these videos to the end of the queue. */
+    fun queueAll(metas: List<app.marginalia.data.VideoMeta>) {
+        keepAll(metas)
+        queue.add(*metas.map { it.id }.toTypedArray())
+    }
+
     /** The first queued video after [current] that is still in the library: id, title, channel. */
     fun nextQueued(current: String): Triple<String, String, String>? =
         queue.ids.value.asSequence().filter { it != current }.mapNotNull { library.get(it) }.firstOrNull()
