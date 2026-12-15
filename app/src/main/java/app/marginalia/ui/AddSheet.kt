@@ -105,13 +105,14 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
         val id = YouTube.extractId(text)
         when {
             id != null -> { nav.openVideo(id); onDismiss() }
+            // Like Grayjay: a playlist link becomes one of your own playlists at once, and opens.
             PlaylistImport.isPlaylistLink(text) -> {
                 val listId = PlaylistImport.listId(text)!!
                 busy = true
                 scope.launch {
                     runCatching { PlaylistImport.fetch(app.youtube, listId) }
-                        .onSuccess { plListId = listId; plPreview = it }
-                        .onFailure { error = HttpWords.error(it, "Could not read that playlist.") }
+                        .onSuccess { onPlaylist(app.savePlaylist(listId, it)); onDismiss() }
+                        .onFailure { error = "Could not read that playlist. It may be private, or the link may be wrong." }
                     busy = false
                 }
             }
@@ -130,11 +131,7 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
     }
 
     fun importPlaylist(r: PlaylistImport.Result) {
-        val pid = "pl-$plListId"
-        val now = System.currentTimeMillis()
-        r.videos.forEach { m -> if (app.library.get(m.id) == null) app.library.upsert(SavedVideo(meta = m, playlistId = pid, addedAt = now)) }
-        app.playlists.put(Playlist(pid, r.title, plListId, r.videos.map { it.id }, now))
-        onPlaylist(pid)
+        onPlaylist(app.savePlaylist(plListId, r))
         onDismiss()
     }
 
@@ -196,7 +193,7 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
 
             hits?.takeIf { it.isNotEmpty() }?.let { list ->
                 LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    items(list, key = { h -> if (h is ChannelSource.Hit.Chan) "c" + h.channel.url else "v" + (h as ChannelSource.Hit.Vid).video.meta.id }) { h ->
+                    items(list, key = { h -> when (h) { is ChannelSource.Hit.Chan -> "c" + h.channel.url; is ChannelSource.Hit.Vid -> "v" + h.video.meta.id; is ChannelSource.Hit.Plist -> "p" + h.playlist.id } }) { h ->
                         when (h) {
                             is ChannelSource.Hit.Chan -> Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { nav.openChannel(h.channel.url); onDismiss() }.padding(vertical = 8.dp, horizontal = 4.dp),
@@ -222,6 +219,19 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
                                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                     Text(h.video.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                                     Text(h.video.channelName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            is ChannelSource.Hit.Plist -> Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { nav.openPlaylist(h.playlist.id); onDismiss() }.padding(vertical = 6.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PlaylistPicture(h.playlist, Modifier.width(96.dp), small = true)
+                                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                    Text(h.playlist.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        listOf("Playlist", h.playlist.author, if (h.playlist.count >= 0) videoCount(h.playlist.count.toInt()) else "").filter { it.isNotBlank() }.joinToString(" · "),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }

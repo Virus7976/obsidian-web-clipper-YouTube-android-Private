@@ -50,7 +50,13 @@ data class ChannelVideo(
     val channelName: String = "",
     val publishedMs: Long = 0L,
     val ago: String = "",
+    /** How many times it was watched on YouTube, or -1 when YouTube does not say. */
+    val views: Long = -1,
 )
+
+/** A YouTube playlist as listed on a channel page or in search. [count] is -1 when YouTube does not say. */
+@Serializable
+data class YtPlaylist(val id: String, val title: String, val thumb: String = "", val count: Long = -1, val author: String = "")
 
 @Serializable
 data class FeedState(val items: List<ChannelVideo> = emptyList(), val updatedAt: Long = 0L)
@@ -131,11 +137,30 @@ object ChannelSource {
     /** The first page of a channel's Videos tab, and how to get the next one. */
     class Cursor(val tab: ListLinkHandler?, var next: Page?)
 
-    class Opened(val channel: Channel, val subscribers: Long, val description: String, val videos: List<ChannelVideo>, val cursor: Cursor)
+    class Opened(
+        val channel: Channel, val subscribers: Long, val description: String, val videos: List<ChannelVideo>, val cursor: Cursor,
+        val verified: Boolean = false, val banner: String = "", val handle: String = "",
+        /** The other tabs the channel has, in YouTube's order: Shorts, Live, Playlists. */
+        val tabs: List<Tab> = emptyList(),
+    )
+
+    /** One tab on a channel page. [kind] is one of ChannelTabs' names. */
+    class Tab(val kind: String, val handler: ListLinkHandler) {
+        val label: String get() = when (kind) {
+            ChannelTabs.SHORTS -> "Shorts"
+            ChannelTabs.LIVESTREAMS -> "Live"
+            ChannelTabs.PLAYLISTS -> "Playlists"
+            else -> "Videos"
+        }
+    }
+
+    /** One page of a tab: videos, or playlists for the Playlists tab. [next] is null on the last page. */
+    class TabPage(val videos: List<ChannelVideo>, val playlists: List<YtPlaylist>, val next: Page?)
 
     sealed interface Hit {
         data class Chan(val channel: Channel, val subscribers: Long) : Hit
         data class Vid(val video: ChannelVideo) : Hit
+        data class Plist(val playlist: YtPlaylist) : Hit
     }
 
     private val channelLink = Regex("youtube\\.com/(channel/UC[A-Za-z0-9_-]+|@[A-Za-z0-9_.-]+|c/[^/?#\\s]+|user/[^/?#\\s]+)", RegexOption.IGNORE_CASE)
@@ -150,18 +175,35 @@ object ChannelSource {
 
     private fun normal(url: String) = url.trim().trimEnd('/')
 
-    private fun video(i: StreamInfoItem, fallbackChannel: Channel? = null): ChannelVideo? {
+    /** [any] keeps Shorts and live streams too, for the tabs that hold only those. */
+    fun video(i: StreamInfoItem, fallbackChannel: Channel? = null, any: Boolean = false): ChannelVideo? {
         val id = YouTube.extractId(i.url) ?: return null
-        if (i.streamType != StreamType.VIDEO_STREAM && i.streamType != StreamType.AUDIO_STREAM) return null
-        if (i.isShortFormContent) return null
+        if (!any && i.streamType != StreamType.VIDEO_STREAM && i.streamType != StreamType.AUDIO_STREAM) return null
+        if (!any && i.isShortFormContent) return null
         val whenMs = i.uploadDate?.instant?.toEpochMilli() ?: 0L
         return ChannelVideo(
             meta = VideoMeta(id, i.name, i.uploaderName?.takeIf { it.isNotBlank() } ?: fallbackChannel?.name.orEmpty(), durationSec = i.duration.coerceAtLeast(0).toInt()),
             channelUrl = i.uploaderUrl?.let(::normal) ?: fallbackChannel?.url.orEmpty(),
             channelName = i.uploaderName?.takeIf { it.isNotBlank() } ?: fallbackChannel?.name.orEmpty(),
             publishedMs = whenMs,
-            ago = i.textualUploadDate.orEmpty(),
+            views = i.viewCount,
+            ago = listOfNotNull(
+                i.viewCount.takeIf { it > 0 }?.let { "${compactViews(it)} views" },
+                i.textualUploadDate?.takeIf { it.isNotBlank() },
+            ).joinToString(" · "),
         )
+    }
+
+    private fun compactViews(n: Long): String = when {
+        n >= 1_000_000_000 -> "%.1fB".format(n / 1e9).replace(".0", "")
+        n >= 1_000_000 -> "%.1fM".format(n / 1e6).replace(".0", "")
+        n >= 1_000 -> "%.1fK".format(n / 1e3).replace(".0", "")
+        else -> n.toString()
+    }
+
+    fun playlistOf(i: org.schabi.newpipe.extractor.playlist.PlaylistInfoItem): YtPlaylist? {
+        val id = PlaylistImport.listId(i.url) ?: return null
+        return YtPlaylist(id, i.name.orEmpty(), avatarOf(i.thumbnails), i.streamCount, i.uploaderName.orEmpty())
     }
 
     private fun videosOf(items: List<InfoItem>, channel: Channel?): List<ChannelVideo> =
@@ -176,9 +218,25 @@ object ChannelSource {
         val channel = Channel(normal(info.url), info.name.orEmpty(), avatarOf(info.avatars))
         val tab = videosTab(info)
         val page = tab?.let { ChannelTabInfo.getInfo(ServiceList.YouTube, it) }
+        val wanted = listOf(ChannelTabs.SHORTS, ChannelTabs.LIVESTREAMS, ChannelTabs.PLAYLISTS)
+        val tabs = wanted.mapNotNull { k -> info.tabs.firstOrNull { k in it.contentFilters }?.let { Tab(k, it) } }
+        val handle = listOf(url, info.originalUrl.orEmpty()).firstNotNullOfOrNull { Regex("/(@[A-Za-z0-9_.-]+)").find(it)?.groupValues?.get(1) }.orEmpty()
         Opened(
             channel, info.subscriberCount, info.description.orEmpty(),
             videosOf(page?.relatedItems.orEmpty(), channel), Cursor(tab, page?.nextPage),
+            verified = info.isVerified, banner = avatarOf(info.banners), handle = handle, tabs = tabs,
+        )
+    }
+
+    /** One page of a Shorts, Live or Playlists tab. Pass [page] from the last call for the next one. */
+    suspend fun tab(yt: YouTube, channel: Channel, tab: Tab, page: Page? = null): TabPage = withContext(Dispatchers.IO) {
+        NewPipeBridge.ensureInit(yt.http)
+        val (items, next) = if (page == null) ChannelTabInfo.getInfo(ServiceList.YouTube, tab.handler).let { it.relatedItems to it.nextPage }
+        else ChannelTabInfo.getMoreItems(ServiceList.YouTube, tab.handler, page).let { it.items to it.nextPage }
+        TabPage(
+            items.filterIsInstance<StreamInfoItem>().mapNotNull { video(it, channel, any = true) },
+            items.filterIsInstance<org.schabi.newpipe.extractor.playlist.PlaylistInfoItem>().mapNotNull { playlistOf(it) },
+            next,
         )
     }
 
@@ -261,6 +319,7 @@ object ChannelSource {
             when (item) {
                 is ChannelInfoItem -> Hit.Chan(Channel(normal(item.url), item.name.orEmpty(), avatarOf(item.thumbnails)), item.subscriberCount)
                 is StreamInfoItem -> video(item)?.let { Hit.Vid(it) }
+                is org.schabi.newpipe.extractor.playlist.PlaylistInfoItem -> playlistOf(item)?.let { Hit.Plist(it) }
                 else -> null
             }
         }

@@ -47,6 +47,8 @@ class Nav(
     val openVideo: (String) -> Unit,
     val openChannel: (String) -> Unit,
     val openChannelOfVideo: (String) -> Unit,
+    /** Opens a YouTube playlist by its list id, to look at before saving it. */
+    val openPlaylist: (String) -> Unit = {},
     val openReview: () -> Unit = {},
     val openHighlights: () -> Unit = {},
     val openStats: () -> Unit = {},
@@ -60,6 +62,7 @@ sealed interface Screen {
     data object Welcome : Screen
     data class Reader(val id: String) : Screen
     data class Channel(val url: String) : Screen
+    data class YtList(val id: String) : Screen
     data object Settings : Screen
     data object Review : Screen
     data object Highlights : Screen
@@ -105,6 +108,7 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                         }
                     },
                     openChannel = { url -> pushChannel(url) },
+                    openPlaylist = { id -> if (stack.last() != Screen.YtList(id)) stack.add(Screen.YtList(id)) },
                     openReview = { if (stack.last() != Screen.Review) stack.add(Screen.Review) },
                     openHighlights = { if (stack.last() != Screen.Highlights) stack.add(Screen.Highlights) },
                     openStats = { if (stack.last() != Screen.Stats) stack.add(Screen.Stats) },
@@ -242,6 +246,7 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                         // The reader also goes back by itself when its video is removed, so it checks that it is on top.
                         is Screen.Reader -> ReaderScreen(screen.id, onBack = { if (stack.last() == screen) pop() })
                         is Screen.Channel -> ChannelScreen(screen.url, onBack = { pop() })
+                        is Screen.YtList -> YtPlaylistScreen(screen.id, onBack = { pop() })
                         Screen.Settings -> SettingsScreen(
                             onBack = { pop() },
                             onEditTemplate = { stack.add(Screen.Template(it)) },
@@ -267,6 +272,7 @@ private fun depth(s: Screen) = when (s) {
     Screen.Home -> 0
     is Screen.Reader -> 1
     is Screen.Channel -> 1
+    is Screen.YtList -> 1
     Screen.Settings -> 1
     Screen.Review -> 1
     Screen.Highlights -> 1

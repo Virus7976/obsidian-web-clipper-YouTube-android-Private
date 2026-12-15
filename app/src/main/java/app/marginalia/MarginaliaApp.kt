@@ -302,6 +302,24 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
     }
 
     /** Adds these videos to the end of the queue. */
+    /**
+     * Saves a YouTube playlist as one of your playlists. Its videos stay out of the library list until you open one.
+     * Saving it again updates the same playlist. Gives back the playlist's id.
+     */
+    fun savePlaylist(listId: String, r: app.marginalia.data.PlaylistImport.Result): String {
+        val pid = "pl-$listId"
+        val now = System.currentTimeMillis()
+        r.videos.forEach { m -> if (library.get(m.id) == null) library.upsert(app.marginalia.data.SavedVideo(meta = m, playlistId = pid, addedAt = now)) }
+        playlists.put(app.obsi.core.data.Playlist(pid, r.title, listId, r.videos.map { it.id }, now))
+        return pid
+    }
+
+    /** Puts videos on one of your playlists, keeping them in the library first. */
+    fun addAllToPlaylist(pid: String, metas: List<app.marginalia.data.VideoMeta>) {
+        keepAll(metas)
+        metas.forEach { playlists.addVideo(pid, it.id) }
+    }
+
     fun queueAll(metas: List<app.marginalia.data.VideoMeta>) {
         keepAll(metas)
         queue.add(*metas.map { it.id }.toTypedArray())

@@ -144,7 +144,7 @@ fun LazyListScope.feedTab(
     }
     val toPlay = unwatched(shown.take(150).map { it.meta })
     if (shown.isNotEmpty()) item("feed-play") {
-        PlayAllRow(if (toPlay.isEmpty()) null else "Play ${toPlay.size} unwatched", onPlay = { onPlayAll(toPlay) }, onPick = onStartPick)
+        PlayAllRow(if (toPlay.isEmpty()) null else "Play ${toPlay.size} unwatched", onPlay = { onPlayAll(toPlay) })
     }
     if (shown.isEmpty() && !busy && feed.updatedAt != 0L) {
         item("feed-none") {
@@ -246,18 +246,16 @@ fun ChannelVideoRow(
     }
 }
 
-/** "Play all" and "Pick" above a list of videos. [playLabel] null hides Play: nothing left to watch. */
+/** "Play all" above a list of videos. [playLabel] null hides it: nothing left to watch. Hold a video to pick. */
 @Composable
-fun PlayAllRow(playLabel: String?, onPlay: () -> Unit, onPick: () -> Unit) {
+fun PlayAllRow(playLabel: String?, onPlay: () -> Unit) {
+    if (playLabel == null) return
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         if (playLabel != null) Button(onClick = onPlay, shapes = ButtonDefaults.shapes()) {
             Icon(Icons.Rounded.PlayArrow, null, Modifier.padding(end = 6.dp).size(20.dp)); Text(playLabel)
-        }
-        androidx.compose.material3.OutlinedButton(onClick = onPick, shapes = ButtonDefaults.shapes()) {
-            Icon(Icons.Rounded.Checklist, null, Modifier.padding(end = 6.dp).size(20.dp)); Text("Pick")
         }
     }
 }

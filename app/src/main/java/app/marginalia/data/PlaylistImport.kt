@@ -24,6 +24,31 @@ object PlaylistImport {
 
     data class Result(val title: String, val videos: List<VideoMeta>)
 
+    /** A playlist page, to look at before saving it. [next] is null on the last page. */
+    class Opened(
+        val id: String, val title: String, val author: String, val authorUrl: String, val count: Long, val thumb: String,
+        val description: String, val videos: List<ChannelVideo>, val next: org.schabi.newpipe.extractor.Page?,
+    )
+
+    class More(val videos: List<ChannelVideo>, val next: org.schabi.newpipe.extractor.Page?)
+
+    suspend fun open(yt: YouTube, listId: String): Opened = withContext(Dispatchers.IO) {
+        NewPipeBridge.ensureInit(yt.http)
+        val info = PlaylistInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/playlist?list=$listId")
+        Opened(
+            listId, info.name.ifBlank { "Playlist" }, info.uploaderName.orEmpty(), info.uploaderUrl.orEmpty().trim().trimEnd('/'),
+            info.streamCount, info.thumbnails.maxByOrNull { it.width.coerceAtLeast(0) }?.url.orEmpty(),
+            runCatching { info.description?.content }.getOrNull().orEmpty(),
+            info.relatedItems.mapNotNull { ChannelSource.video(it, any = true) }, info.nextPage,
+        )
+    }
+
+    suspend fun more(yt: YouTube, listId: String, page: org.schabi.newpipe.extractor.Page): More = withContext(Dispatchers.IO) {
+        NewPipeBridge.ensureInit(yt.http)
+        val m = PlaylistInfo.getMoreItems(ServiceList.YouTube, "https://www.youtube.com/playlist?list=$listId", page)
+        More(m.items.mapNotNull { ChannelSource.video(it, any = true) }, m.nextPage)
+    }
+
     suspend fun fetch(yt: YouTube, listId: String): Result = withContext(Dispatchers.IO) {
         NewPipeBridge.ensureInit(yt.http)
         val service = ServiceList.YouTube

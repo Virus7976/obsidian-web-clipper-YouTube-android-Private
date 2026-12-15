@@ -151,6 +151,7 @@ fun HomeScreen(
     var actionsFor by remember { mutableStateOf<String?>(null) }
     var actionsInPlaylist by remember { mutableStateOf(false) }
     var openPlaylist by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var feedSaving by remember { mutableStateOf<List<app.marginalia.data.VideoMeta>?>(null) }
     var filter by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = LibraryFilterSaver) { mutableStateOf(LibraryFilter()) }
     val playlists by app.playlists.all.collectAsState()
     val queue by app.queue.ids.collectAsState()
@@ -462,7 +463,10 @@ fun HomeScreen(
             },
             onPlay = { val m = pickedMetas(); feedPicked = null; app.playAll(m)?.let(onOpen) },
             modifier = Modifier.align(Alignment.TopCenter),
+            onSelectAll = { feedPicked = (feedPicked.orEmpty() + feed.items.map { it.meta.id }).distinct() },
+            onSave = { feedSaving = pickedMetas() },
         )
+        feedSaving?.let { m -> SavePickedSheet(m, "", onDismiss = { feedSaving = null; feedPicked = null }) }
         // The mini player rests on the tab bar, like Apple Music: what plays, then where you can go.
         val tabbed = visibleTabs.size > 1
         HomeDock(
