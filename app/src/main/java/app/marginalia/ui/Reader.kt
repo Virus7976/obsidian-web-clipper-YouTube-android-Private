@@ -1,5 +1,6 @@
 package app.marginalia.ui
 import app.obsi.core.ui.ColourGuideMenuItem
+import app.obsi.core.ui.ContextMenuItem
 import app.obsi.core.ui.ColourPicker
 import app.obsi.core.ai.HighlightContext
 import androidx.compose.material.icons.rounded.Hub
@@ -494,15 +495,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     trailingIcon = { if (video.done) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
                     onClick = { app.setDone(videoId, !video.done) },
                 )
-                if (video.highlights.any { it.text.isNotBlank() } && HighlightContext.allowed(ctx)) {
-                    val cr = contextRow(video.meta.id)
-                    MenuItem(
-                        text = { Text(cr.label) },
-                        leadingIcon = { Icon(cr.icon, null) },
-                        enabled = cr.enabled,
-                        onClick = { menu = false; HighlightContext.makeNow(ctx, video.meta.id) },
-                    )
-                }
+                ContextMenuItem(video.meta.id, video.highlights.any { it.text.isNotBlank() }) { menu = false }
                 ColourGuideMenuItem { menu = false }
                 // Watch later, the queue, playlists, tags and audio are all in this one sheet.
                 MenuItem(

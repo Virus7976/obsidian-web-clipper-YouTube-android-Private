@@ -445,27 +445,19 @@ fun HomeScreen(
         StatusBarScrim()
         // The mini player rests on the tab bar, like Apple Music: what plays, then where you can go.
         val tabbed = visibleTabs.size > 1
-        Column(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.systemBars).padding(bottom = 8.dp)) {
-            NowPlayingBar(Modifier, onOpen)
-            if (tabbed) Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.weight(1f)) {
-                    BottomTabs(visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queue.size, dueCount) { id ->
-                        if (id == "review") nav.openReview()
-                        else if (tab != id) tab = id
-                        else if (openPlaylist != null || page != null) { openPlaylist = null; page = null }
-                        else scope.launch { listState.animateScrollToItem(0) }
-                    }
+        HomeDock(
+            listen = null,
+            onSearch = { searchOpen = true },
+            media = { NowPlayingBar(Modifier, onOpen) },
+            tabs = if (tabbed) ({
+                BottomTabs(visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queue.size, dueCount) { id ->
+                    if (id == "review") nav.openReview()
+                    else if (tab != id) tab = id
+                    else if (openPlaylist != null || page != null) { openPlaylist = null; page = null }
+                    else scope.launch { listState.animateScrollToItem(0) }
                 }
-                // Search is its own circle beside the tabs, as in Apple Music.
-                Surface(
-                    onClick = { searchOpen = true }, modifier = Modifier.size(60.dp),
-                    shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 8.dp,
-                ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Search, "Search everything", Modifier.size(26.dp)) } }
-            }
-        }
+            }) else null,
+        )
         androidx.compose.material3.SnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.systemBars)
@@ -480,38 +472,17 @@ private fun NowPlayingBar(modifier: Modifier, onOpen: (String) -> Unit) {
     val app = LocalApp.current
     val player by app.player.state.collectAsState()
     val nowId = player.videoId
-    AnimatedVisibility(
-        visible = nowId != null,
-        modifier = modifier,
-        enter = expandVertically(spring(0.6f, 380f)) + fadeIn(),
-        exit = shrinkVertically() + fadeOut(),
+    MediaBar(
+        visible = nowId != null, title = player.title, author = player.author, playing = player.playing,
+        onOpen = { nowId?.let(onOpen) }, onToggle = { app.player.toggle() }, onStop = { app.player.stop() },
     ) {
-        // A slim capsule resting on the tabs, like Apple Music's: picture, title, play, close.
-        Surface(
-            onClick = { nowId?.let(onOpen) },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(56.dp),
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shadowElevation = 8.dp,
-        ) {
-            Row(Modifier.padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                // A video is a wide picture. A circle would cut most of it away.
-                AsyncImage(
-                    model = nowId?.let { "https://i.ytimg.com/vi/$it/mqdefault.jpg" },
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.height(40.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape(20.dp)),
-                )
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(player.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                    Text(player.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                IconButton(onClick = { app.player.toggle() }) {
-                    Icon(if (player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (player.playing) "Pause" else "Play", Modifier.size(28.dp))
-                }
-                IconButton(onClick = { app.player.stop() }) { Icon(Icons.Rounded.Close, "Stop", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-        }
+        // A video is a wide picture. A circle would cut most of it away.
+        AsyncImage(
+            model = nowId?.let { "https://i.ytimg.com/vi/$it/mqdefault.jpg" },
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.height(40.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape(20.dp)),
+        )
     }
 }
 
