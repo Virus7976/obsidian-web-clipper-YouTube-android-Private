@@ -40,6 +40,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -134,8 +135,24 @@ class PlayerHost(
     /** Audio saved on the phone. Played first when it exists. */
     var cache: AudioCache? = null
 
-    /** Called when a video plays to its end. The queue hooks in here. */
+    /** Called when a video plays to its end and nothing was waiting after it. The queue hooks in here. */
     var onEnded: (() -> Unit)? = null
+
+    /** Asked for the video to play after [current]: its id, title and channel. Null when the queue is empty. */
+    var upNext: ((current: String) -> Triple<String, String, String>?)? = null
+
+    /** Called when the player went on to the queued video by itself: the one that ended, the one that started. */
+    var onAdvanced: ((ended: String, started: String) -> Unit)? = null
+
+    /**
+     * The next queued video, already in the player's own list behind this one. Like a music player, it is found
+     * before this video ends, so the player goes on by itself, with no gap, even when the app is closed.
+     */
+    private class Ahead(val id: String, val title: String, val author: String, val streams: Streams, val useVideo: Boolean)
+    private var ahead: Ahead? = null
+    private var aheadJob: Job? = null
+    /** "this video > next video", once tried. A lookup that failed is not tried again every second. */
+    private var aheadKey: String? = null
 
     /** Called with the video id and second to keep, while playing and whenever playback stops or moves on. */
     var onPosition: ((String, Double) -> Unit)? = null
@@ -170,6 +187,7 @@ class PlayerHost(
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.update { it.copy(playing = isPlaying) }
+            if (isPlaying) kickPoll()
             if (!isPlaying) savePosition()
         }
 
@@ -186,11 +204,32 @@ class PlayerHost(
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             // You pressed play yourself, so the volume no longer decides.
-            if (playWhenReady) pausedByMute = false
+            if (playWhenReady) { pausedByMute = false; kickPoll() }
         }
 
         override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
             _state.update { it.copy(speed = playbackParameters.speed) }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+            val a = ahead ?: return
+            if (mediaItem?.mediaId != a.id) return
+            val ended = _state.value.videoId ?: return
+            ahead = null
+            aheadKey = null
+            // Only the playing video stays in the list. The next one is added near its end.
+            if (exo.currentMediaItemIndex > 0) exo.removeMediaItems(0, exo.currentMediaItemIndex)
+            job?.cancel()
+            queue?.cancel()
+            queue = null
+            current = a.streams
+            watchedId = null
+            _state.value = PlayerState(
+                videoId = a.id, title = a.title, author = a.author, playing = exo.isPlaying, speed = _state.value.speed,
+                videoOn = a.useVideo, canWatch = a.streams.hasPicture || a.streams.via == "saved", via = a.streams.via,
+            )
+            main.post { onAdvanced?.invoke(ended, a.id) }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -219,10 +258,27 @@ class PlayerHost(
                 }
                 val now = android.os.SystemClock.uptimeMillis()
                 if (exo.isPlaying && now - lastSave >= SAVE_EVERY_MS) { lastSave = now; savePosition() }
+                if (exo.isPlaying && dur != null && dur - pos <= AHEAD_SEC) loadAhead()
             }
-            // Paused, nothing moves, so there is no reason to redraw five times a second.
-            main.postDelayed(this, if (exo.isPlaying) 200 else 1000)
+            // Paused, nothing moves: the check stops until play is pressed, so a paused phone can sleep.
+            if (exo.isPlaying) main.postDelayed(this, 200)
+            else if (exo.playWhenReady || st.loading) main.postDelayed(this, 1000)
         }
+    }
+
+    private fun kickPoll() {
+        main.removeCallbacks(poll)
+        main.post(poll)
+    }
+
+    /**
+     * False while no screen of the app is on show. Then the picture is not fetched or drawn, only the sound,
+     * like a music app. It saves a lot of battery and data. The picture comes back when you open the app.
+     */
+    fun setSeen(seen: Boolean) {
+        val p = exo.trackSelectionParameters
+        if (p.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO) == !seen) return
+        exo.trackSelectionParameters = p.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !seen).build()
     }
 
     /** Keeps the current second, wherever the app is: reader open, reader closed, or the queue moving on. */
@@ -295,32 +351,79 @@ class PlayerHost(
     }
 
     private fun start(s: Streams, startSec: Double, autoplay: Boolean) {
+        dropAhead()
         current = s
         val st = _state.value
         val useVideo = st.videoOn && s.hasPicture
-        // No file with both: the picture-only file and the sound file play together.
-        val merged = useVideo && s.videoUrl == null
-        val url = if (useVideo && !merged) s.videoUrl!! else s.audioUrl
-        http.setUserAgent(userAgentFor(url, settings()))
-        val item = MediaItem.Builder()
-            .setUri(url)
-            .setMediaId(st.videoId.orEmpty())
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(st.title)
-                    .setArtist(st.author)
-                    .setArtworkUri(Uri.parse("https://i.ytimg.com/vi/${st.videoId}/hqdefault.jpg"))
-                    .build(),
-            )
-            .build()
-        if (merged) {
-            val f = ProgressiveMediaSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(app, PieceDataSource.Factory(http))).setLoadErrorHandlingPolicy(noRetryOnRefusal)
-            // The sound comes first, so the notification shows its title and picture.
-            exo.setMediaSource(MergingMediaSource(f.createMediaSource(item), f.createMediaSource(MediaItem.fromUri(s.pictureUrl!!))), (startSec * 1000).toLong())
-        } else exo.setMediaItem(item, (startSec * 1000).toLong())
+        exo.setMediaSource(sourceFor(s, st.videoId.orEmpty(), st.title, st.author, useVideo), (startSec * 1000).toLong())
         exo.prepare()
         exo.playWhenReady = autoplay
         _state.update { it.copy(loading = false, error = null, canWatch = s.hasPicture || s.via == "saved", via = s.via, videoOn = useVideo) }
+    }
+
+    /** One video for the player's list. Each has its own connection settings, so two can sit in the list at once. */
+    private fun sourceFor(s: Streams, id: String, title: String, author: String, useVideo: Boolean): androidx.media3.exoplayer.source.MediaSource {
+        // No file with both: the picture-only file and the sound file play together.
+        val merged = useVideo && s.videoUrl == null
+        val url = if (useVideo && !merged) s.videoUrl!! else s.audioUrl
+        val net = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+            .setUserAgent(userAgentFor(url, settings()))
+        val data = androidx.media3.datasource.DefaultDataSource.Factory(app, PieceDataSource.Factory(net))
+        val item = MediaItem.Builder()
+            .setUri(url)
+            .setMediaId(id)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist(author)
+                    .setArtworkUri(Uri.parse("https://i.ytimg.com/vi/$id/hqdefault.jpg"))
+                    .build(),
+            )
+            .build()
+        if (!merged) return DefaultMediaSourceFactory(data).setLoadErrorHandlingPolicy(noRetryOnRefusal).createMediaSource(item)
+        val f = ProgressiveMediaSource.Factory(data).setLoadErrorHandlingPolicy(noRetryOnRefusal)
+        // The sound comes first, so the notification shows its title and picture.
+        return MergingMediaSource(f.createMediaSource(item), f.createMediaSource(MediaItem.fromUri(s.pictureUrl!!)))
+    }
+
+    /** Finds the next queued video and puts it in the player's list behind this one. */
+    private fun loadAhead() {
+        if (ahead != null || aheadJob?.isActive == true) return
+        if (loop.value || sleepAt.value == SLEEP_AT_END.toLong() || exo.mediaItemCount != 1) return
+        val cur = _state.value.videoId ?: return
+        val n = upNext?.invoke(cur) ?: return
+        val key = "$cur>${n.first}"
+        if (aheadKey == key) return
+        aheadKey = key
+        aheadJob = scope.launch {
+            val s = cache?.localStreams(n.first)
+                ?: runCatching { finder.candidates(n.first).firstOrNull() }.getOrNull()
+                ?: return@launch
+            // The video or the list changed while it was looked up.
+            if (_state.value.videoId != cur || exo.mediaItemCount != 1 || loop.value) return@launch
+            val useVideo = _state.value.videoOn && s.hasPicture
+            exo.addMediaSource(sourceFor(s, n.first, n.second, n.third, useVideo))
+            ahead = Ahead(n.first, n.second, n.third, s, useVideo)
+        }
+    }
+
+    /** Takes the waiting video out of the player's list. */
+    private fun dropAhead() {
+        aheadJob?.cancel()
+        aheadJob = null
+        aheadKey = null
+        if (ahead != null && exo.mediaItemCount > 1) exo.removeMediaItems(exo.currentMediaItemIndex + 1, exo.mediaItemCount)
+        ahead = null
+    }
+
+    /** The queue changed. If the waiting video is no longer next, it goes, and the right one is found later. */
+    fun queueChanged() {
+        val cur = _state.value.videoId
+        val nextId = cur?.let { upNext?.invoke(it)?.first }
+        if (ahead?.id != nextId || (ahead == null && aheadKey != null)) dropAhead()
     }
 
     private fun fail(message: String) {
@@ -409,6 +512,8 @@ class PlayerHost(
             else -> 0L
         }
         if (minutes > 0) main.postDelayed(sleepNow, minutes * 60_000L)
+        // Stop at the end of this video: nothing may wait behind it.
+        if (minutes == SLEEP_AT_END) dropAhead()
     }
 
     /** True one time when the video ended with the timer set to its end: nothing more plays. */
@@ -422,11 +527,13 @@ class PlayerHost(
     val loop = MutableStateFlow(false)
     fun setLoop(on: Boolean) {
         loop.value = on
+        if (on) dropAhead()
         exo.repeatMode = if (on) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
 
     fun stop() {
         savePosition()
+        dropAhead()
         job?.cancel()
         queue?.cancel()
         queue = null
@@ -439,6 +546,8 @@ class PlayerHost(
 
     companion object {
         private const val SAVE_EVERY_MS = 5_000L
+        /** How long before the end the next queued video is looked up. */
+        private const val AHEAD_SEC = 45.0
         const val SLEEP_AT_END = -1
     }
 }

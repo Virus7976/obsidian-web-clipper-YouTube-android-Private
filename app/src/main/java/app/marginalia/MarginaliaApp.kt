@@ -177,6 +177,19 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
             if (!player.sleepAtEndHit()) playNextInQueue(ended)
         }
         player.onWatched = { markWatched(it); autoClip(it) }
+        // No screen of the app on show: only the sound plays, so the phone does not fetch and draw a hidden picture.
+        androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onStart(owner: androidx.lifecycle.LifecycleOwner) = player.setSeen(true)
+            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) = player.setSeen(false)
+        })
+        // The next queued video waits in the player's own list, so it starts by itself, even with the app closed.
+        player.upNext = { cur -> nextQueued(cur) }
+        player.onAdvanced = { ended, started ->
+            markWatched(ended); autoClip(ended)
+            queue.remove(ended); queue.remove(started)
+            queueMoved.value = ended to started
+        }
+        appScope.launch(kotlinx.coroutines.Dispatchers.Main) { queue.ids.collect { player.queueChanged() } }
         // Save by itself at the first highlight, and keep clipped notes up to date. See NoteKeeper.
         app.obsi.core.data.NoteKeeper.watch(
             appScope,
@@ -267,6 +280,11 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
      * Starts the next queued video. Skips ids that are no longer in the library, and the video that just
      * ended (it is still in the queue when you started it from there), so the same video never plays again.
      */
+    /** The first queued video after [current] that is still in the library: id, title, channel. */
+    fun nextQueued(current: String): Triple<String, String, String>? =
+        queue.ids.value.asSequence().filter { it != current }.mapNotNull { library.get(it) }.firstOrNull()
+            ?.let { Triple(it.meta.id, it.meta.title, it.meta.author) }
+
     fun playNextInQueue(ended: String? = null) {
         while (true) {
             val id = queue.pop() ?: return
