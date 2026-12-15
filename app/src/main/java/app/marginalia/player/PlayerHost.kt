@@ -23,6 +23,8 @@ import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.obsi.core.data.AppSettings
@@ -241,7 +243,8 @@ class PlayerHost(
         exo.stop()
         exo.clearMediaItems()
         current = null
-        _state.value = PlayerState(videoId = id, title = title, author = author, positionSec = startSec, loading = true, speed = _state.value.speed)
+        // "Show the video" on: the first source plays with its picture, not sound first and the picture after.
+        _state.value = PlayerState(videoId = id, title = title, author = author, positionSec = startSec, loading = true, speed = _state.value.speed, videoOn = settings().pinPlayer)
         main.removeCallbacks(poll)
         main.post(poll)
         if (loop.value && !sameVideo) setLoop(false)
@@ -280,8 +283,10 @@ class PlayerHost(
     private fun start(s: Streams, startSec: Double, autoplay: Boolean) {
         current = s
         val st = _state.value
-        val useVideo = st.videoOn && s.videoUrl != null
-        val url = if (useVideo) s.videoUrl!! else s.audioUrl
+        val useVideo = st.videoOn && s.hasPicture
+        // No file with both: the picture-only file and the sound file play together.
+        val merged = useVideo && s.videoUrl == null
+        val url = if (useVideo && !merged) s.videoUrl!! else s.audioUrl
         http.setUserAgent(userAgentFor(url, settings()))
         val item = MediaItem.Builder()
             .setUri(url)
@@ -294,10 +299,14 @@ class PlayerHost(
                     .build(),
             )
             .build()
-        exo.setMediaItem(item, (startSec * 1000).toLong())
+        if (merged) {
+            val f = ProgressiveMediaSource.Factory(http)
+            // The sound comes first, so the notification shows its title and picture.
+            exo.setMediaSource(MergingMediaSource(f.createMediaSource(item), f.createMediaSource(MediaItem.fromUri(s.pictureUrl!!))), (startSec * 1000).toLong())
+        } else exo.setMediaItem(item, (startSec * 1000).toLong())
         exo.prepare()
         exo.playWhenReady = autoplay
-        _state.update { it.copy(loading = false, error = null, canWatch = s.videoUrl != null || s.via == "saved", via = s.via, videoOn = useVideo) }
+        _state.update { it.copy(loading = false, error = null, canWatch = s.hasPicture || s.via == "saved", via = s.via, videoOn = useVideo) }
     }
 
     private fun fail(message: String) {
@@ -307,7 +316,7 @@ class PlayerHost(
     /** Switch between listening and watching without losing the spot. */
     fun setVideo(on: Boolean) {
         val s = current ?: return
-        if (on && s.videoUrl == null) {
+        if (on && !s.hasPicture) {
             // This source has sound only. Look for one with a picture; the sound plays on meanwhile.
             findPicture()
             return
@@ -330,7 +339,7 @@ class PlayerHost(
             for (q in tries) {
                 while (true) {
                     val n = q.receiveCatching().getOrNull() ?: break
-                    if (n.videoUrl != null) {
+                    if (n.hasPicture) {
                         queue = q
                         start(n, exo.currentPosition / 1000.0, exo.playWhenReady)
                         return@launch

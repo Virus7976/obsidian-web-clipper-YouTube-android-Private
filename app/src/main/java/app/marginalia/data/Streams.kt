@@ -40,7 +40,17 @@ data class Streams(
     val audioUrl: String,
     val videoUrl: String?,
     val via: String,
-)
+    /** A picture with no sound. It plays together with [audioUrl]. YouTube leaves out [videoUrl] for many videos now. */
+    val pictureUrl: String? = null,
+) {
+    val hasPicture: Boolean get() = videoUrl != null || pictureUrl != null
+}
+
+/** Picture-only files go up to this height. Higher ones are too big for a phone reader. */
+private const val PICTURE_MAX = 720
+
+/** H.264 plays on every phone. VP9 and AV1 do not. */
+private fun isAvc(mime: String) = mime.startsWith("video/mp4") && mime.contains("avc1")
 
 private const val UA_FIREFOX = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0"
 
@@ -121,7 +131,10 @@ class StreamFinder(
         val video = muxed.mapNotNull { it as? JsonObject }
             .filter { (it.str("mimeType") ?: "").startsWith("video/mp4") && it.str("url") != null }
             .maxByOrNull { it.num("height") ?: 0.0 }
-        return Streams(audio.str("url")!!, video?.str("url"), client.lowercase())
+        val picture = adaptive.mapNotNull { it as? JsonObject }
+            .filter { isAvc(it.str("mimeType").orEmpty()) && it.str("url") != null && (it.num("height") ?: 0.0) <= PICTURE_MAX }
+            .maxByOrNull { it.num("height") ?: 0.0 }
+        return Streams(audio.str("url")!!, video?.str("url"), client.lowercase(), picture?.str("url"))
     }
 
     // ---------- 2. NewPipe Extractor ----------
@@ -140,7 +153,10 @@ class StreamFinder(
         val video = info.videoStreams
             .filter { !it.isVideoOnly && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }
             .maxByOrNull { it.height }
-        return Streams(audio.content, video?.content, "newpipe")
+        val picture = info.videoOnlyStreams
+            .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && it.height <= PICTURE_MAX && (it.codec ?: "").startsWith("avc1") }
+            .maxByOrNull { it.height }
+        return Streams(audio.content, video?.content, "newpipe", picture?.content)
     }
 
     // ---------- 3. Piped ----------
@@ -161,7 +177,11 @@ class StreamFinder(
         val video = (o["videoStreams"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             .filter { it["videoOnly"]?.let { v -> (v as? JsonPrimitive)?.booleanOrNull } == false && it.str("url") != null }
             .maxByOrNull { it.num("height") ?: 0.0 }
-        return Streams(audio.str("url")!!, video?.str("url"), "piped")
+        val picture = (o["videoStreams"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .filter { it["videoOnly"]?.let { v -> (v as? JsonPrimitive)?.booleanOrNull } == true && it.str("url") != null }
+            .filter { (it.str("codec") ?: "").startsWith("avc1") && (it.num("height") ?: 0.0) <= PICTURE_MAX }
+            .maxByOrNull { it.num("height") ?: 0.0 }
+        return Streams(audio.str("url")!!, video?.str("url"), "piped", picture?.str("url"))
     }
 
     // ---------- 4. Invidious ----------
@@ -188,7 +208,11 @@ class StreamFinder(
         val video = (o["formatStreams"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             .filter { it.str("url") != null }
             .lastOrNull()
-        return Streams(audio.str("url")!!, video?.str("url"), "invidious")
+        val picture = (o["adaptiveFormats"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .filter { isAvc(it.str("type").orEmpty()) && it.str("url") != null }
+            .filter { (it.str("resolution")?.removeSuffix("p")?.toIntOrNull() ?: 9999) <= PICTURE_MAX }
+            .maxByOrNull { it.str("resolution")?.removeSuffix("p")?.toIntOrNull() ?: 0 }
+        return Streams(audio.str("url")!!, video?.str("url"), "invidious", picture?.str("url"))
     }
 
     private fun get(url: String): String? = runCatching {
