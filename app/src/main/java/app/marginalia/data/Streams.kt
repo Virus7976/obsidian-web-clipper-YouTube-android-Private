@@ -9,10 +9,13 @@ import app.obsi.core.link.*
 import app.obsi.core.share.*
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -49,6 +52,12 @@ data class Streams(
 /** Picture-only files go up to this height. Higher ones are too big for a phone reader. */
 private const val PICTURE_MAX = 720
 
+/** YouTube links last about six hours. Four leaves a safe margin. */
+private const val KEEP_LINKS_MS = 4L * 60 * 60 * 1000
+
+/** Some links stop after the first megabyte. The check reads just past it. */
+private const val PAST_FIRST_PIECE = 1_500_000L
+
 /** H.264 plays on every phone. VP9 and AV1 do not. */
 private fun isAvc(mime: String) = mime.startsWith("video/mp4") && mime.contains("avc1")
 
@@ -69,8 +78,8 @@ fun userAgentFor(url: String, settings: AppSettings): String {
 }
 
 /**
- * Finds a way to play a video. It tries sources one after another and hands back the first
- * ones that really answer. Playback walks down the same list if a source dies mid-song.
+ * Finds a way to play a video. The quick sources (1 and 2) are asked all at once, and the first that
+ * really answers is handed back first. 3 and 4 are asked only after them. Playback walks down the same list if a source dies mid-song.
  *
  *   1. YouTube's own phone-app clients (VR, Android, iOS). Fast, no third party.
  *   2. NewPipe Extractor. Maintained by the NewPipe team, a separate code path.
@@ -84,32 +93,69 @@ class StreamFinder(
     private val http: OkHttpClient = yt.http.newBuilder().callTimeout(25, TimeUnit.SECONDS).build()
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    fun candidates(id: String): Flow<Streams> = flow {
-        for (client in listOf("ANDROID_VR", "ANDROID", "IOS")) {
-            val s = runCatching { fromClient(id, client) }.getOrNull()
-            if (s != null && works(s.audioUrl)) emit(s)
-        }
-        val np = runCatching { fromNewPipe(id) }.getOrNull()
-        if (np != null && works(np.audioUrl)) emit(np)
+    /** Links found lately, by video. YouTube links last about six hours, so reopening a video needs no lookup. */
+    private val recent = object : LinkedHashMap<String, Pair<Long, Streams>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, Streams>>) = size > 30
+    }
 
+    fun candidates(id: String): Flow<Streams> = channelFlow {
+        val known = synchronized(recent) { recent[id] }
+        if (known != null && System.currentTimeMillis() - known.first < KEEP_LINKS_MS) {
+            // If it fails, the player asks for the next one, and the normal lookup below runs.
+            send(known.second)
+            synchronized(recent) { recent.remove(id) }
+        }
+        // All quick sources are asked at the same time. The first one that really plays goes first.
+        coroutineScope {
+            for (c in listOf("ANDROID_VR", "ANDROID", "IOS")) launch { checked(c) { fromClient(id, c) }?.let { send(it) } }
+            launch { checked("newpipe") { fromNewPipe(id) }?.let { send(it) } }
+        }
+        // The community servers are slower. They are only asked when the quick sources are used up.
         for (base in runCatching { pipedInstances() }.getOrDefault(emptyList()).take(4)) {
-            val s = runCatching { fromPiped(id, base) }.getOrNull()
-            if (s != null && works(s.audioUrl)) emit(s)
+            checked("piped") { fromPiped(id, base) }?.let { send(it) }
         }
         for (base in runCatching { invidiousInstances() }.getOrDefault(emptyList()).take(4)) {
-            val s = runCatching { fromInvidious(id, base) }.getOrNull()
-            if (s != null && works(s.audioUrl)) emit(s)
+            checked("invidious") { fromInvidious(id, base) }?.let { send(it) }
         }
     }.flowOn(Dispatchers.IO).buffer(Channel.RENDEZVOUS)
 
-    /** Asks for the first two bytes. A dead or blocked link fails here, not after the user taps play. */
-    private fun works(url: String): Boolean = runCatching {
-        val req = Request.Builder().url(url)
-            .header("User-Agent", userAgentFor(url, settings()))
-            .header("Range", "bytes=0-1")
-            .build()
-        http.newCall(req).execute().use { it.code == 200 || it.code == 206 }
-    }.getOrDefault(false)
+    /** Looks a source up and keeps only the links that really play. A picture that fails is dropped; the sound still plays. */
+    private suspend fun checked(name: String, find: suspend () -> Streams?): Streams? = coroutineScope {
+        val s = runCatching { find() }.getOrNull() ?: return@coroutineScope null
+        val sound = async { works(s.audioUrl) }
+        val video = async { s.videoUrl?.takeIf { works(it) } }
+        val picture = async { s.pictureUrl?.takeIf { works(it) } }
+        if (!sound.await()) {
+            video.cancel(); picture.cancel()
+            return@coroutineScope null
+        }
+        s.copy(videoUrl = video.await(), pictureUrl = picture.await())
+    }
+
+    /** Called when a source really plays, so the next open of this video can skip the lookup. */
+    fun remember(id: String, s: Streams) {
+        if (s.via == "saved") return
+        synchronized(recent) { recent[id] = System.currentTimeMillis() to s }
+    }
+
+    /**
+     * YouTube now gives some links only their first megabyte, then refuses. So the check reads two bytes past that
+     * point. A file smaller than that answers 416, and then its first two bytes are checked instead.
+     */
+    private fun works(url: String): Boolean {
+        fun code(range: String): Int = runCatching {
+            val req = Request.Builder().url(url)
+                .header("User-Agent", userAgentFor(url, settings()))
+                .header("Range", "bytes=$range")
+                .build()
+            http.newCall(req).execute().use { it.code }
+        }.getOrDefault(0)
+        return when (code("$PAST_FIRST_PIECE-${PAST_FIRST_PIECE + 1}")) {
+            200, 206 -> true
+            416 -> code("0-1").let { it == 200 || it == 206 }
+            else -> false
+        }
+    }
 
     // ---------- 1. YouTube's own clients ----------
 
@@ -141,7 +187,8 @@ class StreamFinder(
 
     private fun fromNewPipe(id: String): Streams? {
         NewPipeBridge.ensureInit(http)
-        val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
+        // The links only. The full page info also reads related videos and more, which costs seconds.
+        val info = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$id").apply { fetchPage() }
         val audio = info.audioStreams
             .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }
             .sortedWith(compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> {

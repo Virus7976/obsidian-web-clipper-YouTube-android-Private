@@ -105,9 +105,18 @@ class PlayerHost(
         .setConnectTimeoutMs(15_000)
         .setReadTimeoutMs(20_000)
 
+    /** A link YouTube refused stays refused. Asking again only adds seconds before the next source. */
+    private val noRetryOnRefusal = object : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
+        override fun getRetryDelayMsFor(info: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+            val e = info.exception
+            if (e is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException && e.responseCode in 400..499) return C.TIME_UNSET
+            return super.getRetryDelayMsFor(info)
+        }
+    }
+
     val exo: ExoPlayer by lazy {
         ExoPlayer.Builder(app)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(app, PieceDataSource.Factory(http))).setLoadErrorHandlingPolicy(noRetryOnRefusal))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(),
                 true,
@@ -145,6 +154,11 @@ class PlayerHost(
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) main.post { onEnded?.invoke() }
+            if (playbackState == Player.STATE_READY) {
+                val id = _state.value.videoId
+                val s = current
+                if (id != null && s != null) finder.remember(id, s)
+            }
             _state.update {
                 it.copy(
                     buffering = playbackState == Player.STATE_BUFFERING,
@@ -300,7 +314,7 @@ class PlayerHost(
             )
             .build()
         if (merged) {
-            val f = ProgressiveMediaSource.Factory(http)
+            val f = ProgressiveMediaSource.Factory(androidx.media3.datasource.DefaultDataSource.Factory(app, PieceDataSource.Factory(http))).setLoadErrorHandlingPolicy(noRetryOnRefusal)
             // The sound comes first, so the notification shows its title and picture.
             exo.setMediaSource(MergingMediaSource(f.createMediaSource(item), f.createMediaSource(MediaItem.fromUri(s.pictureUrl!!))), (startSec * 1000).toLong())
         } else exo.setMediaItem(item, (startSec * 1000).toLong())

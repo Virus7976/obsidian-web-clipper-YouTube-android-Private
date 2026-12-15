@@ -590,6 +590,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                         },
                         update = { tv ->
                             tv.onSeek = { sec -> seek(sec) }
+                            tv.playable = true
+                            // A stray tap must not lose your place. Hold a word and pick Play here instead.
+                            tv.tapPlays = settings.tapWordToPlay
                             // Only your own finger folds the player and hides the bar. Follow-along scrolling leaves them alone.
                             tv.onUserScroll = { dy, atTop ->
                                 if (dy > 6) headerHidden = true else if (dy < -6) headerHidden = false
