@@ -61,6 +61,17 @@ private const val PAST_FIRST_PIECE = 1_500_000L
 /** H.264 plays on every phone. VP9 and AV1 do not. */
 private fun isAvc(mime: String) = mime.startsWith("video/mp4") && mime.contains("avc1")
 
+/** YouTube marks each sound file in its link: acont=original, dubbed or dubbed-auto. Null when the link says nothing. */
+private fun soundKind(url: String?): String? =
+    url?.let { Regex("acont(?:%3D|=)([A-Za-z-]+)", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1)?.lowercase() }
+
+/**
+ * A video with dubbed sound tracks. Its picture-and-sound file carries the dub YouTube picks for the
+ * phone's language, not the original voice. So such videos play the picture-only file with the original sound.
+ */
+private fun hasDubs(trackIds: List<String?>, urls: List<String?>): Boolean =
+    trackIds.filterNotNull().distinct().size > 1 || urls.any { soundKind(it)?.let { k -> k != "original" } == true }
+
 private const val UA_FIREFOX = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0"
 
 /**
@@ -174,12 +185,15 @@ class StreamFinder(
             )
             .firstOrNull() ?: return null
 
-        val video = muxed.mapNotNull { it as? JsonObject }
-            .filter { (it.str("mimeType") ?: "").startsWith("video/mp4") && it.str("url") != null }
-            .maxByOrNull { it.num("height") ?: 0.0 }
+        val sounds = adaptive.mapNotNull { it as? JsonObject }.filter { (it.str("mimeType") ?: "").startsWith("audio/") }
+        val dubs = hasDubs(sounds.map { (it["audioTrack"] as? JsonObject)?.str("id") }, sounds.map { it.str("url") })
         val picture = adaptive.mapNotNull { it as? JsonObject }
             .filter { isAvc(it.str("mimeType").orEmpty()) && it.str("url") != null && (it.num("height") ?: 0.0) <= PICTURE_MAX }
             .maxByOrNull { it.num("height") ?: 0.0 }
+        val video = muxed.mapNotNull { it as? JsonObject }
+            .filter { (it.str("mimeType") ?: "").startsWith("video/mp4") && it.str("url") != null }
+            .maxByOrNull { it.num("height") ?: 0.0 }
+            ?.takeUnless { dubs && picture != null }
         return Streams(audio.str("url")!!, video?.str("url"), client.lowercase(), picture?.str("url"))
     }
 
@@ -197,12 +211,14 @@ class StreamFinder(
                 .thenByDescending { it.format?.suffix == "m4a" }
                 .thenByDescending { if (it.averageBitrate in 1..200) it.averageBitrate else 0 })
             .firstOrNull() ?: return null
-        val video = info.videoStreams
-            .filter { !it.isVideoOnly && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }
-            .maxByOrNull { it.height }
+        val dubs = hasDubs(info.audioStreams.map { it.audioTrackId }, info.audioStreams.map { it.content })
         val picture = info.videoOnlyStreams
             .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && it.height <= PICTURE_MAX && (it.codec ?: "").startsWith("avc1") }
             .maxByOrNull { it.height }
+        val video = info.videoStreams
+            .filter { !it.isVideoOnly && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }
+            .maxByOrNull { it.height }
+            ?.takeUnless { dubs && picture != null }
         return Streams(audio.content, video?.content, "newpipe", picture?.content)
     }
 
@@ -216,14 +232,18 @@ class StreamFinder(
     private fun fromPiped(id: String, base: String): Streams? {
         val body = get("${base.trimEnd('/')}/streams/$id") ?: return null
         val o = json.parseToJsonElement(body).jsonObject
-        val audio = (o["audioStreams"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val sounds = (o["audioStreams"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val dubs = hasDubs(sounds.map { it.str("audioTrackId") }, sounds.map { it.str("url") })
+        val audio = sounds
             .filter { it.str("url") != null }
-            .sortedWith(compareByDescending<JsonObject> { (it.str("mimeType") ?: "").contains("mp4") }
+            .sortedWith(compareByDescending<JsonObject> { it.str("audioTrackType")?.equals("ORIGINAL", true) ?: (soundKind(it.str("url")) in setOf(null, "original")) }
+                .thenByDescending { (it.str("mimeType") ?: "").contains("mp4") }
                 .thenByDescending { if ((it.num("bitrate") ?: 0.0) <= 200_000) it.num("bitrate") ?: 0.0 else 0.0 })
             .firstOrNull() ?: return null
         val video = (o["videoStreams"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             .filter { it["videoOnly"]?.let { v -> (v as? JsonPrimitive)?.booleanOrNull } == false && it.str("url") != null }
             .maxByOrNull { it.num("height") ?: 0.0 }
+            ?.takeUnless { dubs }
         val picture = (o["videoStreams"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             .filter { it["videoOnly"]?.let { v -> (v as? JsonPrimitive)?.booleanOrNull } == true && it.str("url") != null }
             .filter { (it.str("codec") ?: "").startsWith("avc1") && (it.num("height") ?: 0.0) <= PICTURE_MAX }
@@ -247,14 +267,18 @@ class StreamFinder(
     private fun fromInvidious(id: String, base: String): Streams? {
         val body = get("${base.trimEnd('/')}/api/v1/videos/$id?local=true") ?: return null
         val o = json.parseToJsonElement(body).jsonObject
-        val audio = (o["adaptiveFormats"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val sounds = (o["adaptiveFormats"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             .filter { (it.str("type") ?: "").startsWith("audio/") && it.str("url") != null }
-            .sortedWith(compareByDescending<JsonObject> { (it.str("type") ?: "").startsWith("audio/mp4") }
+        val dubs = hasDubs(sounds.map { (it["audioTrack"] as? JsonObject)?.str("id") }, sounds.map { it.str("url") })
+        val audio = sounds
+            .sortedWith(compareByDescending<JsonObject> { soundKind(it.str("url")) in setOf(null, "original") }
+                .thenByDescending { (it.str("type") ?: "").startsWith("audio/mp4") }
                 .thenByDescending { it.str("bitrate")?.toDoubleOrNull() ?: 0.0 })
             .firstOrNull() ?: return null
         val video = (o["formatStreams"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             .filter { it.str("url") != null }
             .lastOrNull()
+            ?.takeUnless { dubs }
         val picture = (o["adaptiveFormats"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             .filter { isAvc(it.str("type").orEmpty()) && it.str("url") != null }
             .filter { (it.str("resolution")?.removeSuffix("p")?.toIntOrNull() ?: 9999) <= PICTURE_MAX }
@@ -273,6 +297,7 @@ class StreamFinder(
      * "original" in its name. A track with no name at all is the only one, so it counts as original.
      */
     private fun isOriginalTrack(o: JsonObject): Boolean {
+        soundKind(o.str("url"))?.let { return it == "original" }
         val track = o["audioTrack"] as? JsonObject ?: return true
         val name = track.str("displayName").orEmpty()
         return name.contains("original", true) || (name.isEmpty() && track["audioIsDefault"]?.let { (it as? JsonPrimitive)?.booleanOrNull } == true)
