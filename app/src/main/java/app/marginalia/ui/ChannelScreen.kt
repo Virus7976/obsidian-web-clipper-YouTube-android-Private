@@ -273,7 +273,7 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
                         Box(Modifier.animateItem()) { ChannelVideoRow(
                             v, showChannel = false, saved = v.meta.id in inLibrary,
                             onOptions = { actionsMeta = v.meta; actionsFor = v.meta.id },
-                            onQueue = { scope.launch { if (app.addToLibrary(v.meta.id)) { app.queue.add(v.meta.id); android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show() } } },
+                            onQueue = { scope.launch { if (app.holdForQueue(v.meta.id)) { app.queue.add(v.meta.id); android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show() } } },
                             onLongClick = { pickToggle(v.meta.id) },
                             picked = picked?.let { v.meta.id in it },
                         ) { openOrPick(v.meta.id) } }

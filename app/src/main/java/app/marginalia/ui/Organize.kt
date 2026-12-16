@@ -205,6 +205,8 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
     val scope = rememberCoroutineScope()
     // Looking costs nothing. A choice that needs the video in the library puts it there first.
     fun act(block: () -> Unit) { if (inLib) block() else scope.launch { if (app.addToLibrary(videoId)) block() } }
+    // Queue actions keep a new video for the queue only: it goes to the library once you watch or highlight it.
+    fun queueAct(block: () -> Unit) { if (inLib) block() else scope.launch { if (app.holdForQueue(videoId)) block() } }
     var step by remember(videoId) { mutableStateOf<String?>(null) }
 
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
@@ -233,9 +235,9 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
             val busy = progress[videoId]
             val inQueue = videoId in queue
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActionTile(Icons.Rounded.PlayArrow, "Play next", false, Modifier.weight(1f)) { act { app.queue.playNext(videoId); onDismiss() } }
+                ActionTile(Icons.Rounded.PlayArrow, "Play next", false, Modifier.weight(1f)) { queueAct { app.queue.playNext(videoId); onDismiss() } }
                 ActionTile(Icons.Rounded.QueueMusic, if (inQueue) "In queue" else "Queue", inQueue, Modifier.weight(1f)) {
-                    act { if (inQueue) app.queue.remove(videoId) else app.queue.add(videoId) }
+                    queueAct { if (inQueue) app.queue.remove(videoId) else app.queue.add(videoId) }
                 }
                 val later = playlists.firstOrNull { it.id == WATCH_LATER }?.videoIds?.contains(videoId) == true
                 ActionTile(if (later) Icons.Rounded.CheckCircle else Icons.Rounded.WatchLater, if (later) "On the list" else "Watch later", later, Modifier.weight(1f)) {
@@ -382,7 +384,8 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
 
             if (inLib) GroupCard {
                 ListRow(Icons.Rounded.PushPin, if (v.pinned) "Unpin" else "Pin to the top") { app.library.edit(videoId) { it.copy(pinned = !it.pinned) } }
-                if (inPlaylist) {
+                // A video kept only for the queue can go to the library by hand too.
+                if (inPlaylist || v.playlistId == SavedVideo.QUEUE_ONLY) {
                     RowDivider()
                     ListRow(Icons.Rounded.Add, "Move to library") { app.library.edit(videoId) { it.copy(playlistId = "") }; onDismiss() }
                 }

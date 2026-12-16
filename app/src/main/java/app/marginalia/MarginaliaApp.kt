@@ -189,7 +189,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
             queue.remove(ended); queue.remove(started)
             queueMoved.value = ended to started
         }
-        appScope.launch(kotlinx.coroutines.Dispatchers.Main) { queue.ids.collect { player.queueChanged() } }
+        appScope.launch(kotlinx.coroutines.Dispatchers.Main) { queue.ids.collect { player.queueChanged(); dropUnusedQueued(it) } }
         // Save by itself at the first highlight, and keep clipped notes up to date. See NoteKeeper.
         app.obsi.core.data.NoteKeeper.watch(
             appScope,
@@ -270,7 +270,11 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
 
     /** Puts a video in the library if it is not there yet, reading its details first. False when it cannot be read. */
     suspend fun addToLibrary(id: String): Boolean {
-        if (library.get(id) != null) return true
+        library.get(id)?.let { v ->
+            // Only in the queue so far: you asked for it in the library, so it goes there now.
+            if (v.playlistId == app.marginalia.data.SavedVideo.QUEUE_ONLY) library.edit(id) { it.copy(playlistId = "") }
+            return true
+        }
         val meta = runCatching { youtube.preview(id) }.getOrNull() ?: return false
         library.upsert(app.marginalia.data.SavedVideo(meta = meta, addedAt = System.currentTimeMillis()))
         return true
@@ -286,6 +290,32 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         metas.forEach { m -> if (library.get(m.id) == null) library.upsert(app.marginalia.data.SavedVideo(meta = m, addedAt = now)) }
     }
 
+    /**
+     * Keeps these videos for the queue only: they stay out of the library list until you watch, highlight or
+     * clip one. A video already saved stays where it is.
+     */
+    private fun holdForQueue(metas: List<app.marginalia.data.VideoMeta>) {
+        val now = System.currentTimeMillis()
+        metas.forEach { m -> if (library.get(m.id) == null) library.upsert(app.marginalia.data.SavedVideo(meta = m, playlistId = app.marginalia.data.SavedVideo.QUEUE_ONLY, addedAt = now)) }
+    }
+
+    /** Reads one video's details and keeps it for the queue only. False when it cannot be read. */
+    suspend fun holdForQueue(id: String): Boolean {
+        if (library.get(id) != null) return true
+        val meta = runCatching { youtube.preview(id) }.getOrNull() ?: return false
+        holdForQueue(listOf(meta))
+        return true
+    }
+
+    /** Queue-only videos that left the queue unused: they go, since nothing of yours is in them. */
+    private fun dropUnusedQueued(queued: List<String>) {
+        val playing = player.state.value.videoId
+        // Just added: "Play all" opens the first one a moment after it queues the rest.
+        val fresh = System.currentTimeMillis() - 30_000
+        library.videos.value.filter { it.playlistId == app.marginalia.data.SavedVideo.QUEUE_ONLY && it.meta.id !in queued && it.meta.id != playing && it.addedAt < fresh }
+            .forEach { library.remove(it.meta.id) }
+    }
+
     /** Videos not watched yet, in the order given. */
     fun unwatched(metas: List<app.marginalia.data.VideoMeta>) = metas.filter { library.get(it.id)?.done != true }
 
@@ -296,7 +326,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
     fun playAll(metas: List<app.marginalia.data.VideoMeta>): String? {
         val list = metas.distinctBy { it.id }
         val first = list.firstOrNull() ?: return null
-        keepAll(list)
+        holdForQueue(list)
         queue.putFirst(list.drop(1).map { it.id })
         return first.id
     }
@@ -321,7 +351,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
     }
 
     fun queueAll(metas: List<app.marginalia.data.VideoMeta>) {
-        keepAll(metas)
+        holdForQueue(metas)
         queue.add(*metas.map { it.id }.toTypedArray())
     }
 

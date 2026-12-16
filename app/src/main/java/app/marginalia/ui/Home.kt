@@ -327,7 +327,7 @@ fun HomeScreen(
                 filter = feedFilter, onFilter = { feedFilter = it },
                 onOptions = { id -> actionsInPlaylist = false; actionsMeta = feed.items.firstOrNull { it.meta.id == id }?.meta; actionsFor = id },
                 onQueue = { id -> scope.launch {
-                    if (app.addToLibrary(id)) {
+                    if (app.holdForQueue(id)) {
                         app.queue.add(id)
                         android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
                     }

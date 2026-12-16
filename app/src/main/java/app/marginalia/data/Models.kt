@@ -56,6 +56,19 @@ data class SavedVideo(
 ) {
     val done: Boolean get() = doneAt > 0
 
+    /**
+     * A video only in the queue moves to the library once you use it: you watch a minute of it, finish it,
+     * highlight it, clip it, pin it or tag it. Until then it stays out of the library list.
+     */
+    fun keptIfUsed(): SavedVideo =
+        if (playlistId == QUEUE_ONLY && (done || highlights.isNotEmpty() || clippedAt > 0 || positionSec >= 60 || pinned || tags.isNotEmpty())) copy(playlistId = "")
+        else this
+
+    companion object {
+        /** In [playlistId]: the video is in the queue only, not in the library yet. */
+        const val QUEUE_ONLY = "queue"
+    }
+
     /** Where to start. A video you finished starts over, so it does not end again in a few seconds. */
     val resumeSec: Double
         get() = if (meta.durationSec > 0 && positionSec >= meta.durationSec - 10) 0.0 else positionSec

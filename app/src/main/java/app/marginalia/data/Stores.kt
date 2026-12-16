@@ -42,14 +42,14 @@ class Library(private val context: Context) :
     fun upsert(video: SavedVideo) {
         _state.update { list ->
             val without = list.filterNot { it.meta.id == video.meta.id }
-            listOf(video.copy(updatedAt = System.currentTimeMillis())) + without
+            listOf(video.keptIfUsed().copy(updatedAt = System.currentTimeMillis())) + without
         }
         persist(_state.value)
     }
 
     /** Change one video in place without moving it to the top. */
     fun edit(id: String, block: (SavedVideo) -> SavedVideo) {
-        _state.update { list -> list.map { if (it.meta.id == id) block(it) else it } }
+        _state.update { list -> list.map { if (it.meta.id == id) block(it).keptIfUsed() else it } }
         persist(_state.value)
     }
 
