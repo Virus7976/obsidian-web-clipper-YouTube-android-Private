@@ -45,7 +45,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import app.marginalia.data.ChannelSource
 import app.marginalia.data.YouTube
-import app.marginalia.player.PlayerHost
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -55,67 +54,6 @@ internal fun copyVideoLink(ctx: android.content.Context, id: String, atSec: Doub
     val clip = ctx.getSystemService(android.content.ClipboardManager::class.java)
     clip?.setPrimaryClip(android.content.ClipData.newPlainText("YouTube link", youTubeLink(id, atSec)))
     android.widget.Toast.makeText(ctx, if (atSec >= 5) "Copied the link at ${YouTube.formatTime(atSec)}." else "Copied the link.", android.widget.Toast.LENGTH_SHORT).show()
-}
-
-/** What the speed menu offers, as YouTube does. */
-internal val PlaybackSpeeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
-
-internal fun speedText(s: Float) = "${s}x".replace(".0x", "x")
-
-/** "Off", "12:30 left" or "End of video", for the menu row. */
-internal fun sleepText(at: Long, now: Long = System.currentTimeMillis()): String = when {
-    at == PlayerHost.SLEEP_AT_END.toLong() -> "End of video"
-    at > now -> ((at - now) / 1000).let { "%d:%02d left".format(it / 60, it % 60) }
-    else -> "Off"
-}
-
-/** Speed, sleep timer and loop, in one sheet. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-internal fun PlaybackSheet(host: PlayerHost, onDismiss: () -> Unit) {
-    val ps by host.state.collectAsState()
-    val sleepAt by host.sleepAt.collectAsState()
-    val loop by host.loop.collectAsState()
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(sleepAt) { while (sleepAt > 0) { now = System.currentTimeMillis(); delay(1000) } }
-    val scheme = MaterialTheme.colorScheme
-    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("Speed", style = MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PlaybackSpeeds.forEach { s ->
-                    FilterChip(selected = ps.speed == s, onClick = { host.setSpeed(s) }, label = { Text(if (s == 1f) "Normal" else speedText(s)) })
-                }
-            }
-            Spacer(Modifier.size(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Sleep timer", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                if (sleepAt != 0L) Text(sleepText(sleepAt, now), style = MaterialTheme.typography.labelLarge, color = scheme.primary)
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val picks = listOf(0 to "Off", 10 to "10 min", 15 to "15 min", 20 to "20 min", 30 to "30 min", 45 to "45 min", 60 to "1 hour", PlayerHost.SLEEP_AT_END to "End of video")
-                picks.forEach { (m, label) ->
-                    val on = when (m) {
-                        0 -> sleepAt == 0L
-                        PlayerHost.SLEEP_AT_END -> sleepAt == PlayerHost.SLEEP_AT_END.toLong()
-                        else -> false
-                    }
-                    FilterChip(selected = on, onClick = { host.setSleep(m) }, label = { Text(label) })
-                }
-            }
-            Spacer(Modifier.size(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Loop this video", style = MaterialTheme.typography.titleMedium)
-                    Text("It starts again when it ends.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                }
-                Switch(checked = loop, onCheckedChange = { host.setLoop(it) })
-            }
-        }
-    }
 }
 
 private val TimeInText = Regex("""(?<![\d:])(\d{1,2}:)?\d{1,2}:\d{2}(?![\d:])""")
