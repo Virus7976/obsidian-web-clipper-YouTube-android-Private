@@ -158,7 +158,7 @@ fun LazyListScope.feedTab(
         val mine = byId[v.meta.id]
         val frac = if (mine != null && v.meta.durationSec > 0) (mine.positionSec / v.meta.durationSec).toFloat().coerceIn(0f, 1f) else 0f
         ChannelVideoRow(
-            v, showChannel = true, saved = mine != null,
+            v, showChannel = true, saved = mine != null && mine.playlistId != SavedVideo.QUEUE_ONLY,
             avatar = subs.firstOrNull { it.url == v.channelUrl }?.avatar.orEmpty(),
             progress = frac,
             onOptions = { onOptions(v.meta.id) }, onQueue = { onQueue(v.meta.id) },

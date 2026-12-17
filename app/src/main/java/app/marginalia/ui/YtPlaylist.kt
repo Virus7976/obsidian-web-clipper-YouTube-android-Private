@@ -1,5 +1,6 @@
 package app.marginalia.ui
 
+import app.marginalia.data.SavedVideo
 import app.obsi.core.*
 import app.obsi.core.data.*
 import app.obsi.core.ui.*
@@ -125,7 +126,7 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
             .onFailure { error = "Could not open that playlist. It may be private, or the link may be wrong." }
     }
     actionsFor?.let { id -> VideoActionsSheet(id, pending = actionsMeta, onDismiss = { actionsFor = null }) }
-    val inLibrary = remember(library) { library.map { it.meta.id }.toSet() }
+    val inLibrary = remember(library) { library.filter { it.playlistId != SavedVideo.QUEUE_ONLY }.map { it.meta.id }.toSet() } // Queue-only videos are not in your library.
     val watched = remember(library) { library.filter { it.done }.map { it.meta.id }.toSet() }
     val shown = videos.arranged(PLAYLIST_SORTS, sort, down, filter, watched, inLibrary)
     val arrangedNow = filter != WatchFilter.ALL || sort != "order" || down
@@ -220,7 +221,7 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
                 }
                 if (busy) item("busy") { Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
                 items(shown, key = { "yv" + it.meta.id }) { v ->
-                    Box(Modifier.animateItem()) { ChannelVideoRow(
+                    Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { ChannelVideoRow(
                         v, showChannel = true, saved = v.meta.id in inLibrary,
                         onOptions = { actionsMeta = v.meta; actionsFor = v.meta.id },
                         onLongClick = { pickToggle(v.meta.id) },

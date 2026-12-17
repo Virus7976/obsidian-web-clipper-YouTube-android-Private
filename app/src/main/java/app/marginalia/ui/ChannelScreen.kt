@@ -1,5 +1,6 @@
 package app.marginalia.ui
 
+import app.marginalia.data.SavedVideo
 import app.obsi.core.*
 import app.obsi.core.data.*
 import app.obsi.core.obsidian.*
@@ -124,7 +125,7 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
     }
 
     actionsFor?.let { id -> VideoActionsSheet(id, pending = actionsMeta, onDismiss = { actionsFor = null }) }
-    val inLibrary = remember(library) { library.map { it.meta.id }.toSet() }
+    val inLibrary = remember(library) { library.filter { it.playlistId != SavedVideo.QUEUE_ONLY }.map { it.meta.id }.toSet() } // Queue-only videos are not in your library.
     val watched = remember(library) { library.filter { it.done }.map { it.meta.id }.toSet() }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val o = opened
@@ -270,7 +271,7 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
                         )
                     }
                     items(shown, key = { "cv" + it.meta.id }) { v ->
-                        Box(Modifier.animateItem()) { ChannelVideoRow(
+                        Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { ChannelVideoRow(
                             v, showChannel = false, saved = v.meta.id in inLibrary,
                             onOptions = { actionsMeta = v.meta; actionsFor = v.meta.id },
                             onQueue = { scope.launch { if (app.holdForQueue(v.meta.id)) { app.queue.add(v.meta.id); android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show() } } },
