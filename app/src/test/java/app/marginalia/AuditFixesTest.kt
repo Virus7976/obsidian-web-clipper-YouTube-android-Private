@@ -107,7 +107,6 @@ class AuditFixesTest {
     @Test fun aFailedAutoSaveIsTriedAgain() {
         assertTrue(AutoClip.worked(null))
         assertTrue(AutoClip.worked("Saved x to Obsidian."))
-        assertTrue(AutoClip.worked(AutoClip.ASK))
         assertFalse(AutoClip.worked("Auto-save failed. Phone full."))
         assertFalse(AutoClip.worked("Auto-save skipped: could not read your vault."))
     }

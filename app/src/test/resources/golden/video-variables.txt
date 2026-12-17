@@ -1,0 +1,93 @@
+title = Eugenics "debate"
+url = https://www.youtube.com/watch?v=abc12345678
+videoId = abc12345678
+author = Destiny
+channel = Destiny
+published = 2021-06-04
+date = 2026-01-02T03:04:05Z
+time = 2026-01-02T03:04:05Z
+description = First line.
+fullDescription = First line.
+Second line.
+content = > ==🔴genetics and poverty==
+> [0:03](https://www.youtube.com/watch?v=abc12345678&t=3s)
+
+> ==🟢a brand new thought==
+> [1:05](https://www.youtube.com/watch?v=abc12345678&t=65s)
+
+my own
+note #idea #big-one
+
+- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song
+
+> ==🟡look at this chart==
+> [3:20](https://www.youtube.com/watch?v=abc12345678&t=200s)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [5:00](https://www.youtube.com/watch?v=abc12345678&t=300s)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+highlights = > ==🔴genetics and poverty==
+> [0:03](https://www.youtube.com/watch?v=abc12345678&t=3s)
+
+> ==🟢a brand new thought==
+> [1:05](https://www.youtube.com/watch?v=abc12345678&t=65s)
+
+my own
+note #idea #big-one
+
+- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song
+
+> ==🟡look at this chart==
+> [3:20](https://www.youtube.com/watch?v=abc12345678&t=200s)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [5:00](https://www.youtube.com/watch?v=abc12345678&t=300s)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+vocabulary = ## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+transcript = ## Intro
+
+[0:01](https://www.youtube.com/watch?v=abc12345678&t=1s) hello there
+
+[1:04](https://www.youtube.com/watch?v=abc12345678&t=64s) a brand new thought
+
+## Main part
+
+[2:01](https://www.youtube.com/watch?v=abc12345678&t=121s) second part
+image = https://i.ytimg.com/vi/abc12345678/hqdefault.jpg
+thumbnail = https://i.ytimg.com/vi/abc12345678/hqdefault.jpg
+duration = 1:02:05
+minutes = 62
+seconds = 3725
+highlightCount = 5
+chapters = Intro,Main part
+tags = history,talk
+category = Debate
+embed = ![](https://www.youtube.com/watch?v=abc12345678)
+domain = youtube.com
+site = YouTube
+words = 61

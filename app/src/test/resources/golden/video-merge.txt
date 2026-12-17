@@ -1,0 +1,42 @@
+---
+title: "Old"
+tags:
+  - history
+source: "https://www.youtube.com/watch?v=abc12345678"
+author:
+  - "Destiny"
+published: 2021-06-04
+---
+
+My own words.
+
+> ==🟡genetics and poverty==
+
+> ==🟢a brand new thought==
+> [1:05](https://www.youtube.com/watch?v=abc12345678&t=65s)
+
+my own
+note #idea #big-one
+
+- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song
+
+> ==🟡look at this chart==
+> [3:20](https://www.youtube.com/watch?v=abc12345678&t=200s)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [5:00](https://www.youtube.com/watch?v=abc12345678&t=300s)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **old**
+- **eugenics**: a bad idea
+  > the eugenics debate
+
+#5/3
