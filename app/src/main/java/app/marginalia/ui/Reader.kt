@@ -170,8 +170,11 @@ import app.marginalia.data.SavedVideo
 import app.obsi.core.data.TranscriptDoc
 import app.marginalia.data.YouTube
 import app.obsi.core.obsidian.Template
-import app.marginalia.player.PlayerHost
-import app.marginalia.player.PlayerState
+import app.obsi.core.player.PlayerHost
+import app.obsi.core.player.PlayerState
+import app.obsi.core.player.PlaybackSheet
+import app.obsi.core.player.ReaderHeader
+import app.obsi.core.player.playbackSummary
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -444,7 +447,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             val noPicture by remember { derivedStateOf { ps.value.noPicture } }
             LaunchedEffect(noPicture) { if (noPicture) snackbar.showSnackbar("This video has sound only.") }
             if (!immersive) ReaderHeader(
-                video = video, ps = ps, host = app.player,
+                title = video.meta.title, author = video.meta.author, thumb = video.meta.thumb, ps = ps, host = app.player,
                 collapsed = collapsed, onExpand = { collapsed = false }, onBack = { if (watchFull) watchFull = false else onBack() },
                 searching = searching, onFind = { searching = !searching },
                 pinned = pinned, onPin = { pinned = !pinned; if (pinned) collapsed = false },
@@ -473,7 +476,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     QuickAction("copy", "Copy link", Icons.Rounded.ContentCopy) { menu = false; copyVideoLink(ctx, videoId, ps.value.positionSec) },
                     QuickAction("speed", "Speed", Icons.Rounded.Speed) { menu = false; showPlayback = true },
                     QuickAction("sleep", "Sleep", Icons.Rounded.Bedtime, on = app.player.sleepAt.value != 0L) { menu = false; showPlayback = true },
-                    QuickAction("loop", "Loop", Icons.Rounded.Repeat, on = app.player.loop.value) { app.player.setLoop(!app.player.loop.value) },
+                    QuickAction("loop", "Loop", Icons.Rounded.Repeat, on = app.player.looping) { if (app.player.looping) app.player.loopOff() else app.player.setLoop(true) },
                     QuickAction("comments", "Comments", Icons.Rounded.ChatBubbleOutline) { menu = false; showComments = true },
                 )
                 ActionMenu(
@@ -481,7 +484,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     onPicked = { keys -> app.settings.update { it.copy(quickButtons = keys) } },
                 ) { _ ->
                 val sleepAt by app.player.sleepAt.collectAsState()
-                val looping by app.player.loop.collectAsState()
+                val loopWhole by app.player.loop.collectAsState()
+                val loopPart by app.player.abLoop.collectAsState()
                 val lists by app.playlists.all.collectAsState()
                 val queued by app.queue.ids.collectAsState()
                 val later = lists.firstOrNull { it.id == WATCH_LATER }?.videoIds?.contains(videoId) == true
@@ -509,12 +513,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     text = { Text("Speed and sleep timer") },
                     leadingIcon = { Icon(Icons.Rounded.Speed, null) },
                     trailingIcon = {
-                        val bits = listOfNotNull(
-                            speedText(ps.value.speed).takeIf { ps.value.speed != 1f },
-                            sleepText(sleepAt).takeIf { sleepAt != 0L },
-                            "Loop".takeIf { looping },
-                        )
-                        if (bits.isNotEmpty()) Text(bits.joinToString(" · "), color = scheme.primary)
+                        val bits = playbackSummary(ps.value.speed, sleepAt, loopWhole || loopPart != null)
+                        if (bits.isNotEmpty()) Text(bits, color = scheme.primary)
                     },
                     onClick = { menu = false; showPlayback = true },
                 )

@@ -19,14 +19,17 @@ import app.obsi.core.data.VaultStore
 import app.obsi.core.update.SelfUpdate
 import app.marginalia.data.YouTube
 import app.obsi.core.obsidian.ClipperImport
-import app.marginalia.player.PlayerHost
+import app.obsi.core.player.PlayerHost
+import app.obsi.core.player.PlayerApp
+import app.obsi.core.player.QuickHighlight
+import app.obsi.core.player.LockScreenActivity
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
-class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
+class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp {
     override lateinit var settings: SettingsStore
         private set
     lateinit var library: Library
@@ -35,7 +38,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         private set
     lateinit var youtube: YouTube
         private set
-    lateinit var player: PlayerHost
+    override lateinit var player: PlayerHost
         private set
     override lateinit var updates: SelfUpdate
         private set
@@ -54,7 +57,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
     lateinit var reviews: app.marginalia.data.Reviews
         private set
 
-    val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    override val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
     private val noteUpdates = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
 
     override val recentTags: kotlinx.coroutines.flow.StateFlow<List<String>> by lazy {
@@ -176,8 +179,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         feed = app.marginalia.data.FeedStore(this, subscriptions, youtube)
         val finder = StreamFinder(youtube) { settings.value }
         audio = AudioCache(this, youtube, finder) { settings.value }
-        player = PlayerHost(this, finder) { settings.value }
-        player.cache = audio
+        player = PlayerHost(this, app.marginalia.player.YouTubeSource(this, finder, { audio }, { settings.value }), { settings.value })
+        player.artworkFor = { id -> "https://i.ytimg.com/vi/$id/hqdefault.jpg" }
         player.onEnded = {
             val ended = player.state.value.videoId
             ended?.let { markWatched(it); autoClip(it) }
@@ -190,7 +193,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
             override fun onStop(owner: androidx.lifecycle.LifecycleOwner) { player.setSeen(false); player.savePosition() }
         })
         // The next queued video waits in the player's own list, so it starts by itself, even with the app closed.
-        player.upNext = { cur -> nextQueued(cur) }
+        player.upNext = { cur -> nextQueued(cur)?.let { (id, title, author) -> PlayerHost.Upcoming(id, title, author) } }
         player.onAdvanced = { ended, started ->
             markWatched(ended); autoClip(ended)
             queue.remove(ended); queue.remove(started)
@@ -215,7 +218,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
             player.state.map { it.videoId }.distinctUntilChanged().collect { id ->
                 if (id != null) appScope.launch {
                     runCatching { fetchVideo(id) }
-                    app.marginalia.player.QuickHighlight.warm(this@MarginaliaApp, id)
+                    QuickHighlight.warm(lockHost, id)
                 }
                 if (last != null && last != id) dropUnusedLater()
                 last = id
@@ -510,6 +513,17 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
     }
 
     override fun previewLockScreen(context: android.content.Context) = LockScreenActivity.launch(context)
+
+    // ---------- the shared player's service and lock screen ----------
+
+    override val playerAppName = "ObsiTube"
+
+    override val lockHost by lazy { app.marginalia.ui.AppLockHost(this) }
+
+    override fun nowPlayingIntent(context: android.content.Context): android.content.Intent =
+        android.content.Intent(context, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_NOW_PLAYING, true)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
     @androidx.compose.runtime.Composable
     override fun IconPicker() = app.marginalia.ui.AppIconPicker()

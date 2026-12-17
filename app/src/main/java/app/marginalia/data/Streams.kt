@@ -38,16 +38,11 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.util.concurrent.TimeUnit
 
-/** One playable source. [via] says which fallback tier found it, for the error text and the logs. */
-data class Streams(
-    val audioUrl: String,
-    val videoUrl: String?,
-    val via: String,
-    /** A picture with no sound. It plays together with [audioUrl]. YouTube leaves out [videoUrl] for many videos now. */
-    val pictureUrl: String? = null,
-) {
-    val hasPicture: Boolean get() = videoUrl != null || pictureUrl != null
-}
+/**
+ * One playable source, shared with the core player. [via] says which fallback tier found it. YouTube leaves out
+ * the picture-and-sound file for many videos now, so a picture-only file often plays with the sound file.
+ */
+typealias Streams = app.obsi.core.player.Streams
 
 /** Picture-only files go up to this height. Higher ones are too big for a phone reader. */
 private const val PICTURE_MAX = 720
