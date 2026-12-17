@@ -1,0 +1,256 @@
+=== timed Big Idea
+---
+source: "https://www.youtube.com/watch?v=abc12345678"
+author:
+  - "Destiny"
+published: 2021-06-04
+Big Idea:
+tags:
+---
+
+> ==🔴genetics and poverty==
+> [0:03](https://www.youtube.com/watch?v=abc12345678&t=3s)
+
+> ==🟢a brand new thought==
+> [1:05](https://www.youtube.com/watch?v=abc12345678&t=65s)
+
+my own
+note #idea #big-one
+
+- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song
+
+> ==🟡look at this chart==
+> [3:20](https://www.youtube.com/watch?v=abc12345678&t=200s)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [5:00](https://www.youtube.com/watch?v=abc12345678&t=300s)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+
+[[TODAY]]
+
+--- override: V2 | A/B/My name
+---
+source: "Over"
+author:
+  - "Destiny"
+published: 2021-06-04
+Big Idea:
+tags:
+---
+
+> ==🔴genetics and poverty==
+> [0:03](https://www.youtube.com/watch?v=abc12345678&t=3s)
+
+> ==🟢a brand new thought==
+> [1:05](https://www.youtube.com/watch?v=abc12345678&t=65s)
+
+my own
+note #idea #big-one
+
+- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song
+
+> ==🟡look at this chart==
+> [3:20](https://www.youtube.com/watch?v=abc12345678&t=200s)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [5:00](https://www.youtube.com/watch?v=abc12345678&t=300s)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+
+[[TODAY]]
+
+=== timed Default
+---
+title: "Eugenics \"debate\""
+source: "https://www.youtube.com/watch?v=abc12345678"
+author:
+  - "[[Destiny]]"
+published: 2021-06-04
+created: TODAY
+description: "First line."
+tags:
+  - "clippings"
+---
+
+> ==🔴genetics and poverty==
+> [0:03](https://www.youtube.com/watch?v=abc12345678&t=3s)
+
+> ==🟢a brand new thought==
+> [1:05](https://www.youtube.com/watch?v=abc12345678&t=65s)
+
+my own
+note #idea #big-one
+
+- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song
+
+> ==🟡look at this chart==
+> [3:20](https://www.youtube.com/watch?v=abc12345678&t=200s)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [5:00](https://www.youtube.com/watch?v=abc12345678&t=300s)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+
+--- override: V2 | A/B/My name
+---
+title: "Over"
+source: "https://www.youtube.com/watch?v=abc12345678"
+author:
+  - "[[Destiny]]"
+published: 2021-06-04
+created: TODAY
+description: "First line."
+tags:
+  - "clippings"
+---
+
+> ==🔴genetics and poverty==
+> [0:03](https://www.youtube.com/watch?v=abc12345678&t=3s)
+
+> ==🟢a brand new thought==
+> [1:05](https://www.youtube.com/watch?v=abc12345678&t=65s)
+
+my own
+note #idea #big-one
+
+- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song
+
+> ==🟡look at this chart==
+> [3:20](https://www.youtube.com/watch?v=abc12345678&t=200s)
+
+![](https://x.test/a%20b.png)
+
+> ==🟡the context one==
+> [5:00](https://www.youtube.com/watch?v=abc12345678&t=300s)
+
+> [!context] Context
+> Said right after the break.
+
+^hl-e
+
+## Vocabulary
+
+- **eugenics**: a bad idea
+  > the eugenics debate
+
+=== arrow Big Idea
+---
+source: "https://www.youtube.com/watch?v=abc12345678"
+author:
+  - "Destiny"
+published: 2021-06-04
+Big Idea:
+tags:
+---
+
+## Intro
+
+[0:01](https://www.youtube.com/watch?v=abc12345678&t=1s) hello there
+
+[1:04](https://www.youtube.com/watch?v=abc12345678&t=64s) a brand new thought
+
+## Main part
+
+[2:01](https://www.youtube.com/watch?v=abc12345678&t=121s) second part
+
+[[TODAY]]
+
+--- override: V2 | A/B/My name
+---
+source: "Over"
+author:
+  - "Destiny"
+published: 2021-06-04
+Big Idea:
+tags:
+---
+
+## Intro
+
+[0:01](https://www.youtube.com/watch?v=abc12345678&t=1s) hello there
+
+[1:04](https://www.youtube.com/watch?v=abc12345678&t=64s) a brand new thought
+
+## Main part
+
+[2:01](https://www.youtube.com/watch?v=abc12345678&t=121s) second part
+
+[[TODAY]]
+
+=== arrow Default
+---
+title: "Eugenics \"debate\""
+source: "https://www.youtube.com/watch?v=abc12345678"
+author:
+  - "[[Destiny]]"
+published: 2021-06-04
+created: TODAY
+description: "First line."
+tags:
+  - "clippings"
+---
+
+## Intro
+
+[0:01](https://www.youtube.com/watch?v=abc12345678&t=1s) hello there
+
+[1:04](https://www.youtube.com/watch?v=abc12345678&t=64s) a brand new thought
+
+## Main part
+
+[2:01](https://www.youtube.com/watch?v=abc12345678&t=121s) second part
+
+--- override: V2 | A/B/My name
+---
+title: "Over"
+source: "https://www.youtube.com/watch?v=abc12345678"
+author:
+  - "[[Destiny]]"
+published: 2021-06-04
+created: TODAY
+description: "First line."
+tags:
+  - "clippings"
+---
+
+## Intro
+
+[0:01](https://www.youtube.com/watch?v=abc12345678&t=1s) hello there
+
+[1:04](https://www.youtube.com/watch?v=abc12345678&t=64s) a brand new thought
+
+## Main part
+
+[2:01](https://www.youtube.com/watch?v=abc12345678&t=121s) second part
+
