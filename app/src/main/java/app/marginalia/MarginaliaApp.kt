@@ -237,33 +237,26 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         updates.checkIfDue()
     }
 
-    /** Saves the highlights to Obsidian when a video ends, if that is switched on. */
+    /** Saves the highlights to Obsidian when a video ends, if that is switched on. Nothing is asked. */
     fun autoClip(id: String) {
         if (!settings.value.autoClip) return
         // It runs near the end and again at the end. The second run has work only if something changed.
         val now = library.get(id)?.highlights ?: return
-        if (autoClipped[id] == now || autoClipRunning[id] == now) return
-        autoClipRunning[id] = now
+        if (!autoSaves.begin(id, now)) return
         appScope.launch {
             val result = runCatching { app.marginalia.obsidian.AutoClip.run(this@MarginaliaApp, id) }
-            autoClipRunning.remove(id, now)
             // Only a save that worked stops the next try. A failed one runs again at the next chance.
-            if (result.isSuccess && app.marginalia.obsidian.AutoClip.worked(result.getOrNull())) autoClipped[id] = now
-            val message = result.getOrNull() ?: return@launch
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                // A new note with empty fields waits for you: the save sheet opens, or a notification asks.
-                if (message == app.marginalia.obsidian.AutoClip.ASK) {
-                    askSave.value = id
-                    if (!inForeground) SaveAsk.post(this@MarginaliaApp, id)
-                    return@withContext
+            val again = autoSaves.end(id, now, result.isSuccess && app.marginalia.obsidian.AutoClip.worked(result.getOrNull()))
+            result.getOrNull()?.let { message ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(this@MarginaliaApp, message, android.widget.Toast.LENGTH_LONG).show()
                 }
-                android.widget.Toast.makeText(this@MarginaliaApp, message, android.widget.Toast.LENGTH_LONG).show()
             }
+            if (again) autoClip(id)
         }
     }
 
-    private val autoClipped = java.util.concurrent.ConcurrentHashMap<String, List<app.obsi.core.data.Highlight>>()
-    private val autoClipRunning = java.util.concurrent.ConcurrentHashMap<String, List<app.obsi.core.data.Highlight>>()
+    private val autoSaves = app.obsi.core.obsidian.AutoSave.Guard()
 
     /** A channel page that was just read, so coming back from a video does not start it over. */
     class ChannelPage(val opened: app.marginalia.data.ChannelSource.Opened, var videos: List<app.marginalia.data.ChannelVideo>, var more: Boolean, val at: Long)
