@@ -23,7 +23,6 @@ fun HighlightsScreen(onBack: () -> Unit) {
         videos = sources,
         place = { src, h -> YouTube.formatTime(h.startSec) },
         onOpen = { id, h ->
-            app.library.edit(id) { it.copy(positionSec = h.startSec) }
             if (app.player.state.value.videoId == id) app.player.seekTo(h.startSec)
             app.pendingSeek.value = id to h.startSec
             nav.openVideo(id)

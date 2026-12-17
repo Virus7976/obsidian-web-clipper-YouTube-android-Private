@@ -195,9 +195,12 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     }
     val ps = app.player.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
+    // "Marked as done" with Undo, from the quick button, the menu or the video sheet.
+    DoneUndoHost(snackbar)
 
-    var transcript by remember(videoId) { mutableStateOf(app.library.loadTranscript(videoId)) }
-    var status by remember(videoId) { mutableStateOf(if (transcript == null) Status.Loading else Status.Ready) }
+    // Read from the phone off the main thread: a long transcript is a big file.
+    var transcript by remember(videoId) { mutableStateOf<app.obsi.core.data.TranscriptData?>(null) }
+    var status by remember(videoId) { mutableStateOf(Status.Loading) }
     var failure by remember(videoId) { mutableStateOf<String?>(null) }
     var retry by remember(videoId) { mutableIntStateOf(0) }
 
@@ -244,11 +247,16 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         onDispose { controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
     }
 
+    // The media notification needs leave to show. Asked once, the first time something plays, and never again.
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    val playingNow by remember { derivedStateOf { ps.value.playing } }
+    LaunchedEffect(playingNow) {
+        if (!playingNow || Build.VERSION.SDK_INT < 33) return@LaunchedEffect
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return@LaunchedEffect
+        val prefs = ctx.getSharedPreferences("obsitube", android.content.Context.MODE_PRIVATE)
+        if (prefs.getBoolean("askedNotifications", false)) return@LaunchedEffect
+        prefs.edit().putBoolean("askedNotifications", true).apply()
+        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     // Start the audio right away. The transcript can arrive later.
@@ -263,29 +271,20 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         app.queue.remove(videoId)
     }
 
-    // Fetch transcript, chapters and the publish date.
+    // The transcript on the phone first, then transcript, chapters and the publish date from YouTube.
+    // The player fetches them too when a video starts; both wait for the same answer.
     LaunchedEffect(videoId, retry) {
+        if (transcript == null) transcript = withContext(Dispatchers.IO) { app.library.loadTranscript(videoId) }
+        if (transcript != null) status = Status.Ready
         if (transcript != null && video.meta.published.isNotBlank()) return@LaunchedEffect
         if (transcript == null) status = Status.Loading
-        runCatching { app.youtube.fetch(videoId) }
+        runCatching { app.fetchVideo(videoId, force = true) }
             .onSuccess { r ->
-                app.library.edit(videoId) {
-                    it.copy(
-                        meta = r.meta.copy(
-                            title = r.meta.title.ifBlank { it.meta.title },
-                            author = r.meta.author.ifBlank { it.meta.author },
-                            description = r.meta.description.ifBlank { it.meta.description },
-                            durationSec = if (r.meta.durationSec > 0) r.meta.durationSec else it.meta.durationSec,
-                        ),
-                        chapters = if (r.chapters.isNotEmpty()) r.chapters else it.chapters,
-                    )
-                }
-                if (r.transcript != null) {
-                    app.library.saveTranscript(videoId, r.transcript)
+                if (r?.transcript != null) {
                     transcript = r.transcript
                     status = Status.Ready
                 } else if (transcript == null) {
-                    failure = r.transcriptError
+                    failure = r?.transcriptError
                     status = Status.Failed
                 }
             }
@@ -465,7 +464,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                         "listen", if (watching) "Listen" else "Video", if (watching) Icons.Rounded.Headphones else Icons.Rounded.Videocam,
                         enabled = watching || !ps.value.noPicture,
                     ) { menu = false; app.player.setVideo(!watching) },
-                    QuickAction("done", "Done", Icons.Rounded.TaskAlt, on = video.done) { app.setDone(videoId, !video.done) },
+                    QuickAction("done", "Done", Icons.Rounded.TaskAlt, on = video.done) { app.toggleDone(videoId) },
                     QuickAction("note", "Note", Icons.Rounded.Sell) { menu = false; showActions = true },
                     QuickAction("about", "About", Icons.Outlined.Description) { menu = false; showAbout = true },
                     QuickAction("youtube", "YouTube", Icons.Rounded.OpenInNew) { menu = false; openInYouTube(ctx, videoId, ps.value.positionSec) },
@@ -493,7 +492,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     text = { Text("Mark as done") },
                     leadingIcon = { Icon(Icons.Rounded.TaskAlt, null) },
                     trailingIcon = { if (video.done) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
-                    onClick = { app.setDone(videoId, !video.done) },
+                    onClick = { app.toggleDone(videoId) },
                 )
                 ContextMenuItem(video.meta.id, video.highlights.any { it.text.isNotBlank() }) { menu = false }
                 ColourGuideMenuItem { menu = false }
@@ -804,12 +803,13 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
 
     // A highlight picked in search: show the place it came from.
     val pending by app.pendingSeek.collectAsState()
-    LaunchedEffect(pending, videoId, doc, tview) {
+    LaunchedEffect(pending, videoId, doc, tview, status) {
         val p = pending ?: return@LaunchedEffect
         if (p.first != videoId) return@LaunchedEffect
         val d = doc
         val tv = tview
-        if (transcript != null && (d == null || tv == null)) return@LaunchedEffect
+        // Still reading the transcript: wait for it, or the place is lost.
+        if (status == Status.Loading || (transcript != null && (d == null || tv == null))) return@LaunchedEffect
         settleText()
         d?.wordAtTime(p.second)?.takeIf { it >= 0 }?.let { tv?.scrollToWord(it) }
         app.pendingSeek.value = null
@@ -1039,7 +1039,7 @@ private suspend fun settleText() = repeat(3) { androidx.compose.runtime.withFram
 
 /** Saves typed text shortly after typing stops, and once more when the box goes away. */
 @Composable
-private fun SaveWhenIdle(text: String, saved: String, onSave: (String) -> Unit) {
+internal fun SaveWhenIdle(text: String, saved: String, onSave: (String) -> Unit) {
     LaunchedEffect(text) { if (text != saved) { delay(450); onSave(text) } }
     val latest by androidx.compose.runtime.rememberUpdatedState(text)
     val stored by androidx.compose.runtime.rememberUpdatedState(saved)

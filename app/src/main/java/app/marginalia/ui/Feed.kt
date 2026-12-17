@@ -54,6 +54,7 @@ import app.marginalia.data.Channel
 import app.marginalia.data.ChannelVideo
 import app.marginalia.data.FeedState
 import app.marginalia.data.SavedVideo
+import app.marginalia.data.libraryIds
 import app.marginalia.data.YouTube
 import coil3.compose.AsyncImage
 
@@ -66,6 +67,8 @@ fun LazyListScope.feedTab(
     feed: FeedState,
     busy: Boolean,
     library: List<SavedVideo>,
+    /** The last check reached no channel. */
+    failed: Boolean = false,
     filter: String,
     onFilter: (String) -> Unit,
     onOpenVideo: (String) -> Unit,
@@ -127,6 +130,7 @@ fun LazyListScope.feedTab(
         Text(
             when {
                 busy -> "Checking for new videos…"
+                failed -> "Could not check. You may be offline."
                 feed.updatedAt == 0L -> "Pull down to check for new videos."
                 else -> "Updated ${ago(feed.updatedAt)}. Pull down to check again."
             },
@@ -135,10 +139,11 @@ fun LazyListScope.feedTab(
         )
     }
     val byId = library.associateBy { it.meta.id }
+    val inLibrary = libraryIds(library)
     val shown = feed.items.filter { v ->
         matchesQuery(query, v.meta.title, v.channelName) && when (filter) {
-            "new" -> v.meta.id !in byId
-            "library" -> v.meta.id in byId
+            "new" -> v.meta.id !in inLibrary
+            "library" -> v.meta.id in inLibrary
             else -> true
         }
     }
@@ -158,7 +163,7 @@ fun LazyListScope.feedTab(
         val mine = byId[v.meta.id]
         val frac = if (mine != null && v.meta.durationSec > 0) (mine.positionSec / v.meta.durationSec).toFloat().coerceIn(0f, 1f) else 0f
         ChannelVideoRow(
-            v, showChannel = true, saved = mine != null && mine.playlistId != SavedVideo.QUEUE_ONLY,
+            v, showChannel = true, saved = v.meta.id in inLibrary,
             avatar = subs.firstOrNull { it.url == v.channelUrl }?.avatar.orEmpty(),
             progress = frac,
             onOptions = { onOptions(v.meta.id) }, onQueue = { onQueue(v.meta.id) },

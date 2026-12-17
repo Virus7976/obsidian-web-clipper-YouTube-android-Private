@@ -294,9 +294,20 @@ class YouTube(private val settings: () -> AppSettings) {
         private val idPattern = Regex("^[A-Za-z0-9_-]{11}$")
 
         /** Pulls a video id out of any normal YouTube link, or a bare id. */
+        /**
+         * Text that is a video id on its own, not a link. An English word of 11 letters ("programming") is
+         * not: a real id nearly always has a digit, '-' or '_', or capitals past its first letter.
+         */
+        fun isBareId(input: String): Boolean {
+            val s = input.trim()
+            if (!idPattern.matches(s)) return false
+            if (s.any { it.isDigit() || it == '-' || it == '_' }) return true
+            return s.any { it.isLowerCase() } && s.drop(1).any { it.isUpperCase() }
+        }
+
         fun extractId(input: String): String? {
             val s = input.trim()
-            if (idPattern.matches(s)) return s
+            if (isBareId(s)) return s
             val m = Regex("""(?:youtu\.be/|youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/|v/)|youtube-nocookie\.com/embed/)([A-Za-z0-9_-]{11})""")
                 .find(s)
             return m?.groupValues?.get(1)

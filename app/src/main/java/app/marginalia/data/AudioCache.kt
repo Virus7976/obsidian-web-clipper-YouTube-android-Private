@@ -15,7 +15,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
@@ -61,6 +64,23 @@ class AudioCache(
         }
     }
 
+    /**
+     * Saves many at once, two at a time, so the phone and the network are not swamped.
+     * One toast when it starts and one when it is done, not two per video.
+     */
+    fun saveAll(items: List<Pair<String, String>>) {
+        val todo = items.map { it.first }.distinct().filter { !has(it) && it !in _progress.value }
+        if (todo.isEmpty()) { toast(if (items.isEmpty()) "Nothing to save." else "Already saved."); return }
+        // They show as saving at once, while they wait their turn.
+        _progress.update { m -> m + todo.filter { it !in m }.associateWith { -1f } }
+        toast("Saving audio for ${countWord(todo.size)}.")
+        scope.launch {
+            val gate = kotlinx.coroutines.sync.Semaphore(SAVE_AT_ONCE)
+            val results = todo.map { id -> async { gate.withPermit { run(id) } } }.awaitAll()
+            toast(saveAllMessage(results.count { it }, todo.size))
+        }
+    }
+
     private fun toast(text: String) = main.post { android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show() }
 
     private fun file(id: String) = File(dir, "$id.audio")
@@ -83,6 +103,11 @@ class AudioCache(
         if (has(id)) return@withContext true
         if (id in _progress.value) return@withContext false
         _progress.update { it + (id to -1f) }
+        run(id)
+    }
+
+    /** Fetches one whose place in [progress] is already taken. */
+    private suspend fun run(id: String): Boolean = withContext(Dispatchers.IO) {
         _failed.update { it - id }
         try {
             val ok = finder.candidates(id).firstOrNull { s -> runCatching { fetch(id, s) }.getOrDefault(false) } != null
@@ -99,6 +124,7 @@ class AudioCache(
         val ua = userAgentFor(s.audioUrl, settings())
         var total = -1L
         var pos = 0L
+        var shown = -1f
         part.outputStream().use { out ->
             while (total < 0 || pos < total) {
                 val req = Request.Builder().url(s.audioUrl)
@@ -122,7 +148,11 @@ class AudioCache(
                             if (n < 0) break
                             out.write(buf, 0, n)
                             pos += n
-                            if (total in 1 until Long.MAX_VALUE) _progress.update { it + (id to (pos.toFloat() / total).coerceIn(0f, 1f)) }
+                            if (total in 1 until Long.MAX_VALUE) {
+                                val f = (pos.toFloat() / total).coerceIn(0f, 1f)
+                                // Every 1%, not every 64 KB: each change redraws every badge that watches.
+                                if (progressWorthShowing(shown, f)) { shown = f; _progress.update { it + (id to f) } }
+                            }
                         }
                     }
                     if (r.code == 200) total = pos
@@ -135,7 +165,19 @@ class AudioCache(
         return part.renameTo(dest)
     }
 
-    private companion object {
-        const val CHUNK = 4L * 1024 * 1024
+    companion object {
+        private const val CHUNK = 4L * 1024 * 1024
+        const val SAVE_AT_ONCE = 2
+
+        /** A new progress number is worth sending when it moved 1% or more, or reached the end. */
+        fun progressWorthShowing(last: Float, now: Float): Boolean = now - last >= 0.0099f || (now >= 1f && last < 1f)
+
+        fun saveAllMessage(ok: Int, of: Int): String = when {
+            ok == of -> "Saved ${countWord(of)} for offline."
+            ok == 0 -> "Could not save the audio. Check your connection and try again."
+            else -> "Saved $ok of $of for offline. Try again for the rest."
+        }
+
+        private fun countWord(n: Int) = if (n == 1) "1 video" else "$n videos"
     }
 }

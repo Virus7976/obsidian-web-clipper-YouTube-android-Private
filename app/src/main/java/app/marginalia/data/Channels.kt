@@ -99,13 +99,28 @@ class FeedStore(context: Context, private val subs: Subscriptions, private val y
     override fun encode(value: FeedState) = storeJson.encodeToString(FeedState.serializer(), value)
     override fun decode(text: String) = storeJson.decodeFromString(FeedState.serializer(), text)
 
+    private val _failed = MutableStateFlow(false)
+    /** True when the last check reached no channel at all, for example with no network. */
+    val failed: StateFlow<Boolean> = _failed.asStateFlow()
+
+    /** A follow came in while a check ran: one more check runs when it ends. */
+    private var again = false
+    /** The channels the feed was last checked for. A new one is checked at once, whatever the age. */
+    private var checkedFor: Set<String> = emptySet()
+
     /** Fetches again when the feed is older than [maxAgeMs], or always when [force]. */
     fun refresh(force: Boolean = false, maxAgeMs: Long = 30 * 60_000L) {
         val channels = subs.all.value
-        if (_busy.value) return
-        if (channels.isEmpty()) { _state.value = FeedState(); persist(_state.value); return }
-        if (!force && System.currentTimeMillis() - _state.value.updatedAt < maxAgeMs) return
+        // Only a channel you just followed needs a check. One you stopped following is dropped by [forget].
+        val added = checkedFor.isNotEmpty() && channels.any { it.url !in checkedFor }
+        if (_busy.value) { if (added || force) again = true; return }
+        if (channels.isEmpty()) { _state.value = FeedState(); persist(_state.value); _failed.value = false; return }
+        if (!force && !added && System.currentTimeMillis() - _state.value.updatedAt < maxAgeMs) {
+            checkedFor = channels.map { it.url }.toSet()
+            return
+        }
         _busy.value = true
+        checkedFor = channels.map { it.url }.toSet()
         scope.launch {
             val gate = Semaphore(4)
             val fetched = withContext(Dispatchers.IO) {
@@ -113,15 +128,23 @@ class FeedStore(context: Context, private val subs: Subscriptions, private val y
                     async { gate.withPermit { runCatching { ChannelSource.latest(yt, c, 12) }.getOrNull() } }
                 }.awaitAll()
             }
-            // A channel that failed keeps what the feed already had for it.
-            val old = _state.value.items
-            val merged = channels.flatMapIndexed { i, c ->
-                fetched[i] ?: old.filter { it.channelUrl == c.url }
-            }
-            val sorted = merged.distinctBy { it.meta.id }.sortedByDescending { it.publishedMs }
-            _state.value = FeedState(sorted, System.currentTimeMillis())
+            _state.value = afterRefresh(_state.value, channels, fetched, System.currentTimeMillis())
             persist(_state.value)
+            _failed.value = fetched.all { it == null }
             _busy.value = false
+            if (again) { again = false; refresh(force = true) }
+        }
+    }
+
+    companion object {
+        /**
+         * The feed after a check. A channel that failed keeps what the feed already had for it. The time of the
+         * last check moves only when at least one channel answered, so "Updated just now" is never a lie.
+         */
+        fun afterRefresh(old: FeedState, channels: List<Channel>, fetched: List<List<ChannelVideo>?>, now: Long): FeedState {
+            val merged = channels.flatMapIndexed { i, c -> fetched.getOrNull(i) ?: old.items.filter { it.channelUrl == c.url } }
+            val sorted = merged.distinctBy { it.meta.id }.sortedByDescending { it.publishedMs }
+            return FeedState(sorted, if (fetched.any { it != null }) now else old.updatedAt)
         }
     }
 

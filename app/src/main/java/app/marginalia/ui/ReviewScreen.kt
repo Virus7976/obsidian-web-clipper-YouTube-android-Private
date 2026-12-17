@@ -21,8 +21,7 @@ fun ReviewScreen(onBack: () -> Unit) {
         changes = items,
         due = { app.reviews.all(items).map { ReviewEntry(it.highlight.copy(createdAt = maxOf(it.highlight.createdAt, it.video.addedAt)), it.video.meta.id, it.video.meta.title, YouTube.formatTime(it.highlight.startSec)) } },
         onOpen = { e ->
-            app.library.edit(e.itemId) { it.copy(positionSec = e.highlight.startSec) }
-                if (app.player.state.value.videoId == e.itemId) app.player.seekTo(e.highlight.startSec)
+            if (app.player.state.value.videoId == e.itemId) app.player.seekTo(e.highlight.startSec)
             app.pendingSeek.value = e.itemId to e.highlight.startSec
             nav.openVideo(e.itemId)
         },

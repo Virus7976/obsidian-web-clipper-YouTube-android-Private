@@ -26,6 +26,9 @@ object AutoClip {
     /** Returned instead of a message when a new note still needs your details. */
     const val ASK = "ask-for-details"
 
+    /** False when [run] gave back a skip or a failure, so it should be tried again later. */
+    fun worked(message: String?): Boolean = message == null || !(message.startsWith("Auto-save skipped") || message.startsWith("Auto-save failed"))
+
     /** A short sentence to show, or null when there was nothing to do. */
     /** [onlyExisting]: add what is missing to the note this video already has. Never makes a new note. */
     suspend fun run(app: MarginaliaApp, id: String, onlyExisting: Boolean = false): String? = withContext(Dispatchers.IO) {

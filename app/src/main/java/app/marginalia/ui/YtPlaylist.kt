@@ -1,6 +1,7 @@
 package app.marginalia.ui
 
 import app.marginalia.data.SavedVideo
+import app.marginalia.data.libraryIds
 import app.obsi.core.*
 import app.obsi.core.data.*
 import app.obsi.core.ui.*
@@ -126,7 +127,7 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
             .onFailure { error = "Could not open that playlist. It may be private, or the link may be wrong." }
     }
     actionsFor?.let { id -> VideoActionsSheet(id, pending = actionsMeta, onDismiss = { actionsFor = null }) }
-    val inLibrary = remember(library) { library.filter { it.playlistId != SavedVideo.QUEUE_ONLY }.map { it.meta.id }.toSet() } // Queue-only videos are not in your library.
+    val inLibrary = remember(library) { libraryIds(library) }
     val watched = remember(library) { library.filter { it.done }.map { it.meta.id }.toSet() }
     val shown = videos.arranged(PLAYLIST_SORTS, sort, down, filter, watched, inLibrary)
     val arrangedNow = filter != WatchFilter.ALL || sort != "order" || down

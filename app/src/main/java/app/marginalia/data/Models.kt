@@ -53,16 +53,25 @@ data class SavedVideo(
     val doneAt: Long = 0L,
     /** Last time it played, so what you just watched comes first. */
     val playedAt: Long = 0L,
+    /** How many times it played to the end. */
+    val reads: Int = 0,
 ) {
     val done: Boolean get() = doneAt > 0
 
     /**
-     * A video only in the queue moves to the library once you use it: you watch a minute of it, finish it,
+     * A video only in the queue (or only in an imported playlist) moves to the library once you use it: you watch a minute of it, finish it,
      * highlight it, clip it, pin it or tag it. Until then it stays out of the library list.
      */
     fun keptIfUsed(): SavedVideo =
-        if (playlistId == QUEUE_ONLY && (done || highlights.isNotEmpty() || clippedAt > 0 || positionSec >= 60 || pinned || tags.isNotEmpty())) copy(playlistId = "")
+        if (playlistId.isNotEmpty() && used) copy(playlistId = "")
         else this
+
+    /** Something of yours is in it: you watched a minute, finished it, highlighted, clipped, pinned or tagged it. */
+    val used: Boolean
+        get() = done || highlights.isNotEmpty() || clippedAt > 0 || positionSec >= 60 || pinned || tags.isNotEmpty()
+
+    /** In the main library. Queue-only videos and videos of an imported playlist you have not used are not. */
+    val inLibrary: Boolean get() = playlistId.isEmpty()
 
     companion object {
         /** In [playlistId]: the video is in the queue only, not in the library yet. */
@@ -74,8 +83,23 @@ data class SavedVideo(
         get() = if (meta.durationSec > 0 && positionSec >= meta.durationSec - 10) 0.0 else positionSec
 }
 
+/** The ids of the videos in the main library. Use it for every "In your library" label and filter. */
+fun libraryIds(videos: List<SavedVideo>): Set<String> = videos.asSequence().filter { it.inLibrary }.map { it.meta.id }.toSet()
 
+/** The videos another phone gets. Queue-only videos stay on this phone. */
+fun syncedVideos(videos: List<SavedVideo>): List<SavedVideo> = videos.filter { it.playlistId != SavedVideo.QUEUE_ONLY }
 
+/** Another phone's library, plus this phone's queue-only videos it does not know about. */
+fun mergeSynced(incoming: List<SavedVideo>, local: List<SavedVideo>): List<SavedVideo> {
+    val ids = incoming.mapTo(HashSet()) { it.meta.id }
+    return incoming + local.filter { it.playlistId == SavedVideo.QUEUE_ONLY && it.meta.id !in ids }
+}
 
+/** [list] with [id] put back at [at], or at the end when the list got shorter. */
+fun insertAt(list: List<String>, id: String, at: Int): List<String> {
+    val without = list - id
+    return without.toMutableList().apply { add(at.coerceIn(0, without.size), id) }
+}
 
-
+/** "Watched once", "Watched 3 times", or nothing. */
+fun watchedTimes(n: Int): String = when { n <= 0 -> ""; n == 1 -> "Watched once"; else -> "Watched $n times" }

@@ -22,8 +22,22 @@ class QueueOnlyTest {
         assertEquals("", queued.copy(clippedAt = 5L).keptIfUsed().playlistId)
     }
 
-    @Test fun anImportedPlaylistVideoIsLeftAlone() {
-        val inPlaylist = queued.copy(playlistId = "pl-x", positionSec = 120.0)
+    @Test fun anImportedPlaylistVideoStaysOutUntilUsed() {
+        val inPlaylist = queued.copy(playlistId = "pl-x")
         assertEquals("pl-x", inPlaylist.keptIfUsed().playlistId)
+        assertEquals("pl-x", inPlaylist.copy(positionSec = 30.0).keptIfUsed().playlistId)
+    }
+
+    @Test fun anImportedPlaylistVideoReachesTheLibraryOnceUsed() {
+        val inPlaylist = queued.copy(playlistId = "pl-x")
+        assertEquals("", inPlaylist.copy(positionSec = 120.0).keptIfUsed().playlistId)
+        assertEquals("", inPlaylist.copy(pinned = true).keptIfUsed().playlistId)
+        assertEquals("", inPlaylist.copy(doneAt = 9L).keptIfUsed().playlistId)
+    }
+
+    @Test fun onlyLibraryVideosCountAsInYourLibrary() {
+        val lib = queued.copy(meta = VideoMeta("b", "t", "c"), playlistId = "")
+        val pl = queued.copy(meta = VideoMeta("c", "t", "c"), playlistId = "pl-x")
+        assertEquals(setOf("b"), app.marginalia.data.libraryIds(listOf(queued, lib, pl)))
     }
 }

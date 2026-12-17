@@ -91,6 +91,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -110,6 +111,7 @@ import androidx.compose.ui.unit.sp
 import app.obsi.core.data.Playlist
 import app.marginalia.data.PlaylistImport
 import app.marginalia.data.SavedVideo
+import app.marginalia.data.watchedTimes
 import app.marginalia.data.VideoMeta
 import app.marginalia.data.YouTube
 import coil3.compose.AsyncImage
@@ -145,6 +147,7 @@ fun HomeScreen(
     val subs by app.subscriptions.all.collectAsState()
     val feed by app.feed.state.collectAsState()
     val feedBusy by app.feed.busy.collectAsState()
+    val feedFailed by app.feed.failed.collectAsState()
     val nav = LocalNav.current
 
     var tabRequest by remember { mutableStateOf<String?>(null) }
@@ -158,7 +161,13 @@ fun HomeScreen(
     val reviewCards by app.reviews.cards.collectAsState()
     val othersDue = rememberOthersDue()
     val vocabWords by remember { Vocabulary.get(app) }.words.collectAsState()
-    val dueCount = remember(videos, reviewCards, vocabWords, settings.reviewNewPerDay, settings.reviewMaxPerDay) { app.reviews.todayCount(videos, vocabWords, settings.reviewNewPerDay, settings.reviewMaxPerDay) } + othersDue
+    // Counted off the main thread: it reads every highlight, and the library changes often.
+    val ownDue by produceState(0, videos, reviewCards, vocabWords, settings.reviewNewPerDay, settings.reviewMaxPerDay) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { app.reviews.todayCount(videos, vocabWords, settings.reviewNewPerDay, settings.reviewMaxPerDay) }.getOrDefault(value)
+        }
+    }
+    val dueCount = ownDue + othersDue
 
     // A playlist link that came from the YouTube app opens the Add pop-up with it filled in.
     LaunchedEffect(incoming) {
@@ -193,15 +202,8 @@ fun HomeScreen(
     val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     // Every way of marking a video lands here, so each one can be undone the same way.
-    fun toggleDone(id: String) {
-        val was = videos.firstOrNull { it.meta.id == id }?.done ?: return
-        app.setDone(id, !was)
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            val r = snackbar.showSnackbar(if (was) "Marked as not done" else "Marked as done", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.setDone(id, was)
-        }
-    }
+    fun toggleDone(id: String) { app.toggleDone(id) }
+    DoneUndoHost(snackbar)
 
     Box(Modifier.fillMaxSize()) {
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(
@@ -323,7 +325,7 @@ fun HomeScreen(
 
             if (showFeed) feedTab(
                 query = query,
-                subs = subs, feed = feed, busy = feedBusy, library = videos,
+                subs = subs, feed = feed, busy = feedBusy, library = videos, failed = feedFailed,
                 filter = feedFilter, onFilter = { feedFilter = it },
                 onOptions = { id -> actionsInPlaylist = false; actionsMeta = feed.items.firstOrNull { it.meta.id == id }?.meta; actionsFor = id },
                 onQueue = { id -> scope.launch {
@@ -343,7 +345,15 @@ fun HomeScreen(
             if (showQueue) queueTab(
                 queue = if (query.isBlank()) queue else queue.filter { id -> videos.firstOrNull { it.meta.id == id }?.matchesQuery(query) == true },
                 videos = videos, nowId = if (query.isBlank()) nowId else null, onOpenVideo = onOpen,
-                onClear = { app.queue.clear() }, onRemove = { app.queue.remove(it) },
+                onClear = {
+                    val was = app.clearQueue()
+                    scope.launch {
+                        snackbar.currentSnackbarData?.dismiss()
+                        val r = snackbar.showSnackbar("Queue cleared", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+                        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.restoreQueue(was)
+                    }
+                },
+                onRemove = { app.queue.remove(it) },
                 onMore = { actionsInPlaylist = false; actionsFor = it },
             )
 
@@ -474,7 +484,7 @@ fun HomeScreen(
             onSearch = { searchOpen = true },
             media = { NowPlayingBar(Modifier, onOpen) },
             tabs = if (tabbed) ({
-                BottomTabs(visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queue.size, dueCount) { id ->
+                BottomTabs(visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queueShown(queue, videos), dueCount) { id ->
                     if (id == "review") nav.openReview()
                     else if (tab != id) tab = id
                     else if (openPlaylist != null || page != null) { openPlaylist = null; page = null }
@@ -619,6 +629,7 @@ private fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onClick: () -> Uni
                     Text("${v.highlights.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
                 }
                 if (v.done) DoneBadge()
+                if (v.reads > 0) Text(watchedTimes(v.reads), maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (v.pinned) Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                 OfflineBadge(v.meta.id)
                 if (v.clippedAt > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -828,5 +839,30 @@ private fun SectionHeader(title: String, count: Int, always: Boolean = false, li
         // A row already shows two. See all earns its place only when there is more to see.
         if (always || count > limit) TextButton(onClick = onSeeAll) { Text("See all $count", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         else Spacer(Modifier.height(48.dp))
+    }
+}
+
+/** How many queued videos the Queue tab can show: ids no longer in the library are not counted. */
+fun queueShown(queue: List<String>, videos: List<SavedVideo>): Int {
+    if (queue.isEmpty()) return 0
+    val ids = videos.mapTo(HashSet()) { it.meta.id }
+    return queue.count { it in ids }
+}
+
+/**
+ * Shows "Marked as done" with Undo for the last done change made anywhere: a row, the reader, the video menu.
+ * Put it on each screen that has a snackbar. Only one screen shows each change.
+ */
+@Composable
+fun DoneUndoHost(snackbar: androidx.compose.material3.SnackbarHostState) {
+    val app = LocalApp.current
+    val change by app.doneChanged.collectAsState()
+    LaunchedEffect(change) {
+        val c = change ?: return@LaunchedEffect
+        // Made a while ago on a screen with no snackbar: too late to offer Undo.
+        if (System.currentTimeMillis() - c.at > 3_000 || !app.doneChanged.compareAndSet(c, null)) return@LaunchedEffect
+        snackbar.currentSnackbarData?.dismiss()
+        val r = snackbar.showSnackbar(if (c.done) "Marked as done" else "Marked as not done", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.undoDone(c)
     }
 }

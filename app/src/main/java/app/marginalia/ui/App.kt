@@ -104,7 +104,9 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                         if (app.library.get(id) != null) pushReader(id)
                         else scope.launch {
                             toast("Opening…")
-                            if (app.addToLibrary(id)) pushReader(id) else toast("Could not load that video.")
+                            // Held, not saved: it goes to the library once you watch a minute or highlight it,
+                            // and leaves when the player moves off it unused.
+                            if (app.holdForQueue(id)) pushReader(id) else toast("Could not load that video.")
                         }
                     },
                     openChannel = { url -> pushChannel(url) },
@@ -160,10 +162,13 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                 if (video == null) app.askSave.value = null
                 else {
                     val ctx = androidx.compose.ui.platform.LocalContext.current
-                    val lines = androidx.compose.runtime.remember(id) {
-                        app.library.loadTranscript(id)?.let {
-                            YouTube.toLines(it.cues, app.settings.value.lineLength, video.chapters)
-                        }.orEmpty()
+                    // Read off the main thread: a long transcript is a big file.
+                    val lines by androidx.compose.runtime.produceState(emptyList<app.obsi.core.data.Line>(), id) {
+                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            app.library.loadTranscript(id)?.let {
+                                YouTube.toLines(it.cues, app.settings.value.lineLength, video.chapters)
+                            }.orEmpty()
+                        }
                     }
                     SaveSheet(
                         video = video,

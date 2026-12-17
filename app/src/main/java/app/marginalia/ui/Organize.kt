@@ -93,6 +93,8 @@ import app.marginalia.data.SavedVideo
 import app.obsi.core.obsidian.Sender
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 val LibrarySorts = listOf(
     "recent" to "Recent",
@@ -305,7 +307,7 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
             val nav = LocalNav.current
             GroupCard {
                 ListRow(Icons.Rounded.CheckCircle, if (v.done) "Mark as not done" else "Mark as done", if (v.done) scheme.primary else scheme.onSurface) {
-                    act { app.setDone(videoId, !v.done); onDismiss() }
+                    act { app.toggleDone(videoId); onDismiss() }
                 }
                 if (v.highlights.any { it.text.isNotBlank() } && HighlightContext.allowed(ctx)) {
                     RowDivider()
@@ -338,7 +340,9 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
                 val everyCategory = remember(videos) { videos.map { it.category }.filter { it.isNotBlank() }.distinctBy { it.lowercase() } }
                 var cat by remember(videoId) { mutableStateOf(v.category) }
                 FieldBlock("Category") {
-                    PillField(cat, { cat = it; app.library.edit(videoId) { x -> x.copy(category = it.trim()) } }, "For example: Learning")
+                    // Saved when typing stops, not on every letter: each save rewrites the whole library.
+                    PillField(cat, { cat = it }, "For example: Learning")
+                    SaveWhenIdle(cat.trim(), v.category) { c -> app.library.edit(videoId) { x -> x.copy(category = c) } }
                     val catSuggestions = suggestFor(everyCategory, cat)
                     if (catSuggestions.isNotEmpty()) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -385,7 +389,7 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
             if (inLib) GroupCard {
                 ListRow(Icons.Rounded.PushPin, if (v.pinned) "Unpin" else "Pin to the top") { app.library.edit(videoId) { it.copy(pinned = !it.pinned) } }
                 // A video kept only for the queue can go to the library by hand too.
-                if (inPlaylist || v.playlistId == SavedVideo.QUEUE_ONLY) {
+                if (inPlaylist || !v.inLibrary) {
                     RowDivider()
                     ListRow(Icons.Rounded.Add, "Move to library") { app.library.edit(videoId) { it.copy(playlistId = "") }; onDismiss() }
                 }
@@ -572,7 +576,10 @@ private fun PlaylistHeader(p: Playlist, onBack: () -> Unit) {
     val app = LocalApp.current
     val scope = rememberCoroutineScope()
     val videos by app.library.videos.collectAsState()
-    val progress by app.audio.progress.collectAsState()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val nav = LocalNav.current
+    // Only whether any of these is saving, so the header does not redraw at every percent.
+    val busy by remember(p.videoIds) { app.audio.progress.map { m -> p.videoIds.any { it in m } }.distinctUntilChanged() }.collectAsState(false)
     var confirm by remember { mutableStateOf(false) }
     BackRow(p.title, onBack, videoCount(p.videoIds.size))
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -588,25 +595,23 @@ private fun PlaylistHeader(p: Playlist, onBack: () -> Unit) {
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
-                val ids = p.videoIds.filter { app.library.get(it) != null }
-                if (ids.isNotEmpty()) {
-                    app.queue.clear()
-                    app.queue.add(*ids.drop(1).toTypedArray())
-                    val v = app.library.get(ids.first())!!
-                    app.player.load(v.meta.id, v.meta.title, v.meta.author, 0.0, force = true)
-                }
+                // Like every other Play all: what is not watched yet, in front of the queue, and the reader opens.
+                val all = p.videoIds.mapNotNull { app.library.get(it)?.meta }
+                app.playAll(app.unwatched(all).ifEmpty { all })?.let { nav.openVideo(it) }
             }, shapes = ButtonDefaults.shapes()) {
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Play all")
             }
-            FilledTonalButton(onClick = { app.queue.add(*p.videoIds.toTypedArray()) }, shapes = ButtonDefaults.shapes()) {
+            FilledTonalButton(onClick = {
+                app.queue.add(*p.videoIds.filter { app.library.get(it) != null }.toTypedArray())
+                android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
+            }, shapes = ButtonDefaults.shapes()) {
                 Icon(Icons.Rounded.QueueMusic, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add to queue")
             }
             FilledTonalButton(onClick = {
-                p.videoIds.forEach { id -> app.library.get(id)?.let { app.audio.saveAsync(id, it.meta.title) } }
+                app.audio.saveAll(p.videoIds.mapNotNull { id -> app.library.get(id)?.let { id to it.meta.title } })
             }, shapes = ButtonDefaults.shapes()) {
                 Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                val busy = p.videoIds.count { it in progress }
-                Text(if (busy > 0) "Saving…" else "Save audio")
+                Text(if (busy) "Saving…" else "Save audio")
             }
             TextButton(onClick = { confirm = true }) { Text("Delete playlist") }
         }
@@ -615,15 +620,19 @@ private fun PlaylistHeader(p: Playlist, onBack: () -> Unit) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Delete this playlist?") },
-            text = { Text("Videos with highlights stay in your library. The others are removed.") },
+            text = { Text("Videos you started, finished, marked or keep in another playlist stay in your library. The rest are removed.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false
+                    val others = app.playlists.all.value.filter { it.id != p.id }.flatMapTo(HashSet()) { it.videoIds }
+                    val queued = app.queue.ids.value.toSet()
                     p.videoIds.forEach { id ->
-                        val v = videos.firstOrNull { it.meta.id == id } ?: return@forEach
-                        if (v.playlistId == p.id) {
-                            if (v.highlights.isNotEmpty() || v.clippedAt > 0) app.library.edit(id) { it.copy(playlistId = "") }
-                            else app.removeVideo(id)
+                        val v = app.library.get(id) ?: return@forEach
+                        when (whenPlaylistGoes(v, p.id, id in others, id in queued)) {
+                            PlaylistGone.Keep -> Unit
+                            PlaylistGone.ToLibrary -> app.library.edit(id) { it.copy(playlistId = "") }
+                            PlaylistGone.ToQueue -> app.library.edit(id) { it.copy(playlistId = SavedVideo.QUEUE_ONLY) }
+                            PlaylistGone.Remove -> app.removeVideo(id)
                         }
                     }
                     app.playlists.remove(p.id)
@@ -643,13 +652,15 @@ fun LazyListScope.queueTab(queue: List<String>, videos: List<SavedVideo>, nowId:
         item("q-now") { Text("Playing now", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall) }
         item("q-now-row") { QueueRow(now, onClick = { onOpenVideo(now.meta.id) }, onLongClick = { onMore(now.meta.id) }) }
     }
+    // Only what can be shown: an id no longer in the library has no row, and is not counted.
+    val byId = videos.associateBy { it.meta.id }
+    val rows = queue.mapNotNull { byId[it] }
     item("q-label") {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Up next", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            if (queue.isNotEmpty()) TextButton(onClick = onClear) { Text("Clear") }
+            if (rows.isNotEmpty()) TextButton(onClick = onClear) { Text("Clear") }
         }
     }
-    val rows = queue.mapNotNull { id -> videos.firstOrNull { it.meta.id == id } }
     if (rows.isEmpty()) {
         item("q-empty") {
             Text(
@@ -705,15 +716,15 @@ fun DoneBadge() {
 @Composable
 fun OfflineBadge(id: String) {
     val app = LocalApp.current
-    val saved by app.audio.saved.collectAsState()
-    val progress by app.audio.progress.collectAsState()
-    val failed by app.audio.failed.collectAsState()
+    // Each badge reads only its own video, so one download does not redraw every row.
+    val isSaved by remember(id) { app.audio.saved.map { id in it }.distinctUntilChanged() }.collectAsState(id in app.audio.saved.value)
+    val busy by remember(id) { app.audio.progress.map { it[id] }.distinctUntilChanged() }.collectAsState(app.audio.progress.value[id])
+    val isFailed by remember(id) { app.audio.failed.map { id in it }.distinctUntilChanged() }.collectAsState(id in app.audio.failed.value)
     val scheme = MaterialTheme.colorScheme
-    val busy = progress[id]
     val (icon, text, color) = when {
-        busy != null -> Triple(Icons.Rounded.Download, if (busy < 0f) "Saving…" else "Saving ${(busy * 100).toInt()}%", scheme.primary)
-        id in saved -> Triple(Icons.Rounded.CheckCircle, "Offline", scheme.primary)
-        id in failed -> Triple(Icons.Rounded.ErrorOutline, "Save failed", scheme.error)
+        busy != null -> Triple(Icons.Rounded.Download, if (busy!! < 0f) "Saving…" else "Saving ${(busy!! * 100).toInt()}%", scheme.primary)
+        isSaved -> Triple(Icons.Rounded.CheckCircle, "Offline", scheme.primary)
+        isFailed -> Triple(Icons.Rounded.ErrorOutline, "Save failed", scheme.error)
         else -> return
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -785,4 +796,19 @@ fun NewPlaylistDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
         confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name.trim()) }) { Text("Create") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** What happens to a video when its playlist is deleted. */
+enum class PlaylistGone { Keep, ToLibrary, ToQueue, Remove }
+
+/**
+ * A video lives only in an imported playlist until you use it. When that playlist goes, a video you used or
+ * keep in another playlist moves to the library, one still queued stays for the queue, and the rest go.
+ * A video that is in the library already is left alone.
+ */
+fun whenPlaylistGoes(v: SavedVideo, playlistId: String, inAnotherPlaylist: Boolean, queued: Boolean): PlaylistGone = when {
+    v.playlistId != playlistId -> PlaylistGone.Keep
+    v.used || inAnotherPlaylist -> PlaylistGone.ToLibrary
+    queued -> PlaylistGone.ToQueue
+    else -> PlaylistGone.Remove
 }

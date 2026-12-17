@@ -31,7 +31,21 @@ class Library(private val context: Context) :
     override fun encode(value: List<SavedVideo>) = storeJson.encodeToString(ListSerializer(SavedVideo.serializer()), value)
     override fun decode(text: String) = storeJson.decodeFromString(ListSerializer(SavedVideo.serializer()), text)
 
-    fun get(id: String): SavedVideo? = _state.value.firstOrNull { it.meta.id == id }
+    /** The list as it was last looked up by id, and that lookup. Built again only when the list changes. */
+    @Volatile private var indexed: Pair<List<SavedVideo>, Map<String, SavedVideo>> = emptyList<SavedVideo>() to emptyMap()
+
+    private fun index(): Map<String, SavedVideo> {
+        val list = _state.value
+        val known = indexed
+        if (known.first === list) return known.second
+        val map = HashMap<String, SavedVideo>(list.size * 2)
+        // The first wins, like a scan from the top would.
+        for (v in list) map.putIfAbsent(v.meta.id, v)
+        indexed = list to map
+        return map
+    }
+
+    fun get(id: String): SavedVideo? = index()[id]
 
     /** Puts in the whole list at once (another device's changes). */
     fun replaceAll(list: List<SavedVideo>) {
@@ -44,6 +58,17 @@ class Library(private val context: Context) :
             val without = list.filterNot { it.meta.id == video.meta.id }
             listOf(video.keptIfUsed().copy(updatedAt = System.currentTimeMillis())) + without
         }
+        persist(_state.value)
+    }
+
+    /**
+     * Puts in many at once: one change and one save, not one per video. Each goes to the top,
+     * like [upsert], in the order given.
+     */
+    fun upsertAll(videos: List<SavedVideo>) {
+        if (videos.isEmpty()) return
+        val now = System.currentTimeMillis()
+        _state.update { list -> upsertedAll(list, videos, now) }
         persist(_state.value)
     }
 
@@ -64,6 +89,8 @@ class Library(private val context: Context) :
     /** When a transcript was last written, so search reads a new one again. */
     fun transcriptStamp(id: String): Long = File(transcriptDir(), "$id.json").lastModified()
 
+    fun hasTranscript(id: String): Boolean = File(transcriptDir(), "$id.json").length() > 0
+
     fun saveTranscript(id: String, data: TranscriptData) {
         runCatching {
             File(transcriptDir(), "$id.json").writeText(storeJson.encodeToString(TranscriptData.serializer(), data))
@@ -73,4 +100,11 @@ class Library(private val context: Context) :
     fun loadTranscript(id: String): TranscriptData? = runCatching {
         storeJson.decodeFromString(TranscriptData.serializer(), File(transcriptDir(), "$id.json").readText())
     }.getOrNull()
+}
+
+/** [list] with [videos] put in at the top, in their order, replacing any with the same id. */
+internal fun upsertedAll(list: List<SavedVideo>, videos: List<SavedVideo>, now: Long): List<SavedVideo> {
+    val fresh = videos.distinctBy { it.meta.id }.map { it.keptIfUsed().copy(updatedAt = now) }
+    val ids = fresh.mapTo(HashSet()) { it.meta.id }
+    return fresh + list.filterNot { it.meta.id in ids }
 }

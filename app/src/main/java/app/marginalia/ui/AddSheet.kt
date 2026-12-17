@@ -103,7 +103,25 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
         hits = null
         plPreview = null
         val id = YouTube.extractId(text)
+        fun search() {
+            busy = true
+            scope.launch {
+                runCatching { ChannelSource.search(app.youtube, text) }
+                    .onSuccess { hits = it; if (it.isEmpty()) error = "Nothing found." }
+                    .onFailure { error = "Search did not work. Check your connection." }
+                busy = false
+            }
+        }
         when {
+            // Just an id, no link: open it only if YouTube knows it. Otherwise search for the words.
+            id != null && YouTube.isBareId(text) -> {
+                busy = true
+                scope.launch {
+                    val found = runCatching { app.youtube.preview(id) }.isSuccess
+                    busy = false
+                    if (found) { nav.openVideo(id); onDismiss() } else search()
+                }
+            }
             id != null -> { nav.openVideo(id); onDismiss() }
             // Like Grayjay: a playlist link becomes one of your own playlists at once, and opens.
             PlaylistImport.isPlaylistLink(text) -> {
@@ -118,15 +136,7 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
             }
             ChannelSource.isChannelLink(text) -> { nav.openChannel(link ?: text); onDismiss() }
             link != null -> error = "That is not a YouTube link."
-            else -> {
-                busy = true
-                scope.launch {
-                    runCatching { ChannelSource.search(app.youtube, text) }
-                        .onSuccess { hits = it; if (it.isEmpty()) error = "Nothing found." }
-                        .onFailure { error = "Search did not work. Check your connection." }
-                    busy = false
-                }
-            }
+            else -> search()
         }
     }
 

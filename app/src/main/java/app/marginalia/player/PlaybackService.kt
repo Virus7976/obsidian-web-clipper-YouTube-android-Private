@@ -127,8 +127,11 @@ class PlaybackService : MediaSessionService() {
                         ACTION_FWD10 -> app.player.skip(10.0)
                     }
                     if (customCommand.customAction == ACTION_HIGHLIGHT) {
-                        val message = QuickHighlight.run(app)
-                        Handler(Looper.getMainLooper()).post { Toast.makeText(app, message, Toast.LENGTH_SHORT).show() }
+                        // Off the main thread: it may read and lay out the transcript.
+                        app.appScope.launch {
+                            val message = runCatching { QuickHighlight.run(app) }.getOrElse { "Could not highlight." }
+                            Handler(Looper.getMainLooper()).post { Toast.makeText(app, message, Toast.LENGTH_SHORT).show() }
+                        }
                     }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }

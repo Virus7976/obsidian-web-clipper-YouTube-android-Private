@@ -157,6 +157,17 @@ class PlayerHost(
     /** Called with the video id and second to keep, while playing and whenever playback stops or moves on. */
     var onPosition: ((String, Double) -> Unit)? = null
 
+    /** Called each time a video plays to its end after being before 90%: the watch count goes up. */
+    var onReadThrough: ((String) -> Unit)? = null
+    private var readCounter = ReadCounter()
+    private var readId: String? = null
+
+    /** Tells the counter how far into [id] playback is. A new video starts a new count. */
+    private fun readAt(id: String, frac: Double) {
+        if (readId != id) { readId = id; readCounter = ReadCounter() }
+        if (readCounter.at(frac)) onReadThrough?.invoke(id)
+    }
+
     /** Called once when a video gets within the last 5 percent, so a playlist can drop it. */
     var onWatched: ((String) -> Unit)? = null
     private var watchedId: String? = null
@@ -170,7 +181,10 @@ class PlayerHost(
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_ENDED) main.post { onEnded?.invoke() }
+            if (playbackState == Player.STATE_ENDED) {
+                _state.value.videoId?.let { readAt(it, 1.0) }
+                main.post { onEnded?.invoke() }
+            }
             if (playbackState == Player.STATE_READY) {
                 val id = _state.value.videoId
                 val s = current
@@ -216,6 +230,7 @@ class PlayerHost(
             val a = ahead ?: return
             if (mediaItem?.mediaId != a.id) return
             val ended = _state.value.videoId ?: return
+            readAt(ended, 1.0)
             ahead = null
             aheadKey = null
             // Only the playing video stays in the list. The next one is added near its end.
@@ -248,6 +263,7 @@ class PlayerHost(
                 val pos = exo.currentPosition / 1000.0
                 val dur = exo.duration.takeIf { it != C.TIME_UNSET }?.div(1000.0)
                 val vid = _state.value.videoId
+                if (dur != null && dur > 0 && vid != null) readAt(vid, pos / dur)
                 if (dur != null && dur > 60 && vid != null) {
                     if (pos >= dur * 0.95 && watchedId != vid) { watchedId = vid; onWatched?.invoke(vid) }
                     else if (pos < dur * 0.5 && watchedId == vid) watchedId = null
@@ -545,7 +561,11 @@ class PlayerHost(
     }
 
     companion object {
-        private const val SAVE_EVERY_MS = 5_000L
+        /**
+         * While playing, the place goes into the library this often. Pause, stop, a new video and leaving the
+         * app save it at once. More often rewrote the whole library file and redrew every list for nothing.
+         */
+        private const val SAVE_EVERY_MS = 45_000L
         /** How long before the end the next queued video is looked up. */
         private const val AHEAD_SEC = 45.0
         const val SLEEP_AT_END = -1

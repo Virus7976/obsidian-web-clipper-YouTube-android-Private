@@ -23,6 +23,7 @@ import app.marginalia.player.PlayerHost
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
@@ -118,7 +119,13 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         // The same library on every device, through files in the vault.
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("playlists", app.obsi.core.data.Playlist.serializer(), { it.id }, { playlists.all.value }, { playlists.replaceAll(it) }, playlists.all))
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("review", app.obsi.core.data.ReviewCard.serializer(), { it.id }, { reviews.cards.value.values.toList() }, { reviews.replaceAll(it) }, reviews.cards))
-        app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("library", app.marginalia.data.SavedVideo.serializer(), { it.meta.id }, { library.videos.value }, { library.replaceAll(it) }, library.videos))
+        // Queue-only videos stay on this phone: another phone neither gets them nor deletes them.
+        app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection(
+            "library", app.marginalia.data.SavedVideo.serializer(), { it.meta.id },
+            { app.marginalia.data.syncedVideos(library.videos.value) },
+            { library.replaceAll(app.marginalia.data.mergeSynced(it, library.videos.value)) },
+            library.videos.map { app.marginalia.data.syncedVideos(it) }.distinctUntilChanged(),
+        ))
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("channels", app.marginalia.data.Channel.serializer(), { it.url }, { subscriptions.all.value }, { subscriptions.replaceAll(it) }, subscriptions.all))
         app.obsi.core.share.DeviceSync.start(this)
         // Picked highlights go to the vault for the Spaced Writing plugin.
@@ -180,7 +187,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         // No screen of the app on show: only the sound plays, so the phone does not fetch and draw a hidden picture.
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
             override fun onStart(owner: androidx.lifecycle.LifecycleOwner) = player.setSeen(true)
-            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) = player.setSeen(false)
+            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) { player.setSeen(false); player.savePosition() }
         })
         // The next queued video waits in the player's own list, so it starts by itself, even with the app closed.
         player.upNext = { cur -> nextQueued(cur) }
@@ -199,6 +206,21 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
             first = { id -> autoClip(id) },
         )
         player.onPosition = { id, sec -> library.edit(id) { it.copy(positionSec = sec, playedAt = System.currentTimeMillis()) } }
+        // Played to the end once more: the watch count goes up.
+        player.onReadThrough = { id -> library.edit(id) { it.copy(reads = it.reads + 1) } }
+        // Each video that starts gets its transcript at once, so Highlight on the notification works
+        // without opening the reader. A held video left unused goes when the player moves off it.
+        appScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            var last: String? = null
+            player.state.map { it.videoId }.distinctUntilChanged().collect { id ->
+                if (id != null) appScope.launch {
+                    runCatching { fetchVideo(id) }
+                    app.marginalia.player.QuickHighlight.warm(this@MarginaliaApp, id)
+                }
+                if (last != null && last != id) dropUnusedLater()
+                last = id
+            }
+        }
 
         // Time spent, for the shared stats: counted while something plays, in the app or in the background.
         appScope.launch {
@@ -220,10 +242,14 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         if (!settings.value.autoClip) return
         // It runs near the end and again at the end. The second run has work only if something changed.
         val now = library.get(id)?.highlights ?: return
-        if (autoClipped[id] == now) return
-        autoClipped[id] = now
+        if (autoClipped[id] == now || autoClipRunning[id] == now) return
+        autoClipRunning[id] = now
         appScope.launch {
-            val message = runCatching { app.marginalia.obsidian.AutoClip.run(this@MarginaliaApp, id) }.getOrNull() ?: return@launch
+            val result = runCatching { app.marginalia.obsidian.AutoClip.run(this@MarginaliaApp, id) }
+            autoClipRunning.remove(id, now)
+            // Only a save that worked stops the next try. A failed one runs again at the next chance.
+            if (result.isSuccess && app.marginalia.obsidian.AutoClip.worked(result.getOrNull())) autoClipped[id] = now
+            val message = result.getOrNull() ?: return@launch
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 // A new note with empty fields waits for you: the save sheet opens, or a notification asks.
                 if (message == app.marginalia.obsidian.AutoClip.ASK) {
@@ -236,7 +262,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         }
     }
 
-    private val autoClipped = HashMap<String, List<app.obsi.core.data.Highlight>>()
+    private val autoClipped = java.util.concurrent.ConcurrentHashMap<String, List<app.obsi.core.data.Highlight>>()
+    private val autoClipRunning = java.util.concurrent.ConcurrentHashMap<String, List<app.obsi.core.data.Highlight>>()
 
     /** A channel page that was just read, so coming back from a video does not start it over. */
     class ChannelPage(val opened: app.marginalia.data.ChannelSource.Opened, var videos: List<app.marginalia.data.ChannelVideo>, var more: Boolean, val at: Long)
@@ -257,9 +284,55 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         else library.edit(id) { it.copy(doneAt = 0L) }
     }
 
+    /** What marking a video done or not done changed, so Undo can put it all back. */
+    class DoneChange(
+        val id: String,
+        /** True when the video was marked done. */
+        val done: Boolean,
+        val wasDoneAt: Long,
+        val wasPlaylistId: String,
+        /** Its place in the queue before, or -1. */
+        val queueAt: Int,
+        /** The playlists it left, with its place in each. */
+        val lists: List<Pair<String, Int>>,
+        val at: Long = System.currentTimeMillis(),
+    )
+
+    /** The last done change made by hand. The screen in front shows it with Undo, then clears it. */
+    val doneChanged = kotlinx.coroutines.flow.MutableStateFlow<DoneChange?>(null)
+
+    /** Every "done" button comes here, so each one can be undone the same way. */
+    fun toggleDone(id: String): DoneChange? {
+        val v = library.get(id) ?: return null
+        val change = DoneChange(
+            id, !v.done, v.doneAt, v.playlistId, queue.ids.value.indexOf(id),
+            if (v.done) emptyList() else playlists.all.value.filter { it.removeWhenWatched && id in it.videoIds }.map { it.id to it.videoIds.indexOf(id) },
+        )
+        setDone(id, !v.done)
+        doneChanged.value = change
+        return change
+    }
+
+    /** Puts back what [toggleDone] changed: done or not, the queue place and the playlists. */
+    fun undoDone(c: DoneChange) {
+        if (!c.done) { library.edit(c.id) { it.copy(doneAt = c.wasDoneAt) }; return }
+        library.edit(c.id) { it.copy(doneAt = c.wasDoneAt, playlistId = c.wasPlaylistId) }
+        if (c.queueAt >= 0 && c.id !in queue.ids.value) queue.putFirst(app.marginalia.data.insertAt(queue.ids.value, c.id, c.queueAt))
+        if (c.lists.isNotEmpty()) {
+            val back = c.lists.toMap()
+            playlists.replaceAll(playlists.all.value.map { p ->
+                val at = back[p.id] ?: return@map p
+                if (c.id in p.videoIds) p else p.copy(videoIds = app.marginalia.data.insertAt(p.videoIds, c.id, at))
+            })
+        }
+    }
+
+    /** Videos whose finish was counted in the stats since the app started. Done, undo, done counts once. */
+    private val finishCounted = java.util.Collections.synchronizedSet(HashSet<String>())
+
     /** A video was watched to the end. It counts as done, and leaves every playlist that is set to drop watched videos. */
     fun markWatched(id: String) {
-        if (library.get(id)?.done == false) app.obsi.core.data.Activity.log(this).finished()
+        if (library.get(id)?.done == false && finishCounted.add(id)) app.obsi.core.data.Activity.log(this).finished()
         library.edit(id) { if (it.done) it else it.copy(doneAt = System.currentTimeMillis()) }
         playlists.all.value.filter { it.removeWhenWatched && id in it.videoIds }.forEach { p ->
             playlists.removeVideo(p.id, id)
@@ -287,7 +360,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
     /** Puts these videos in the library when they are not there yet. The queue plays only library videos. */
     private fun keepAll(metas: List<app.marginalia.data.VideoMeta>) {
         val now = System.currentTimeMillis()
-        metas.forEach { m -> if (library.get(m.id) == null) library.upsert(app.marginalia.data.SavedVideo(meta = m, addedAt = now)) }
+        library.upsertAll(metas.distinctBy { it.id }.filter { library.get(it.id) == null }.map { app.marginalia.data.SavedVideo(meta = it, addedAt = now) })
     }
 
     /**
@@ -296,7 +369,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
      */
     private fun holdForQueue(metas: List<app.marginalia.data.VideoMeta>) {
         val now = System.currentTimeMillis()
-        metas.forEach { m -> if (library.get(m.id) == null) library.upsert(app.marginalia.data.SavedVideo(meta = m, playlistId = app.marginalia.data.SavedVideo.QUEUE_ONLY, addedAt = now)) }
+        library.upsertAll(metas.distinctBy { it.id }.filter { library.get(it.id) == null }.map { app.marginalia.data.SavedVideo(meta = it, playlistId = app.marginalia.data.SavedVideo.QUEUE_ONLY, addedAt = now) })
     }
 
     /** Reads one video's details and keeps it for the queue only. False when it cannot be read. */
@@ -307,13 +380,71 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
         return true
     }
 
+    /** Until this time nothing held for the queue is dropped: Undo of Clear can still bring it all back. */
+    @Volatile private var keepQueuedUntil = 0L
+
+    /** Clears the queue. Gives back what was in it, for Undo. Held videos stay until Undo is no longer offered. */
+    fun clearQueue(undoMs: Long = 10_000): List<String> {
+        val was = queue.ids.value
+        keepQueuedUntil = System.currentTimeMillis() + undoMs
+        queue.clear()
+        appScope.launch(kotlinx.coroutines.Dispatchers.Main) { kotlinx.coroutines.delay(undoMs + 500); dropUnusedQueued(queue.ids.value) }
+        return was
+    }
+
+    /** Undo of [clearQueue]: what was queued comes back in front, in its order. */
+    fun restoreQueue(was: List<String>) {
+        if (was.isNotEmpty()) queue.putFirst(was)
+    }
+
+    /** Checks for unused held videos now, and once more when the "just added" time has passed. */
+    private fun dropUnusedLater() {
+        dropUnusedQueued(queue.ids.value)
+        appScope.launch(kotlinx.coroutines.Dispatchers.Main) { kotlinx.coroutines.delay(31_000); dropUnusedQueued(queue.ids.value) }
+    }
+
     /** Queue-only videos that left the queue unused: they go, since nothing of yours is in them. */
     private fun dropUnusedQueued(queued: List<String>) {
+        if (System.currentTimeMillis() < keepQueuedUntil) return
         val playing = player.state.value.videoId
         // Just added: "Play all" opens the first one a moment after it queues the rest.
         val fresh = System.currentTimeMillis() - 30_000
         library.videos.value.filter { it.playlistId == app.marginalia.data.SavedVideo.QUEUE_ONLY && it.meta.id !in queued && it.meta.id != playing && it.addedAt < fresh }
             .forEach { library.remove(it.meta.id) }
+    }
+
+    private val fetching = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<app.marginalia.data.FetchResult?>>()
+
+    /**
+     * Reads a video's transcript, chapters and details from YouTube once, and keeps them. A second ask while
+     * the first runs waits for the same answer. Returns null when it is known already (nothing to fetch).
+     * Throws when YouTube could not be read.
+     */
+    suspend fun fetchVideo(id: String, force: Boolean = false): app.marginalia.data.FetchResult? {
+        val v = library.get(id) ?: return null
+        if (!force && v.meta.published.isNotBlank() && library.hasTranscript(id)) return null
+        val job = fetching.computeIfAbsent(id) {
+            appScope.async(kotlinx.coroutines.Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                try {
+                    val r = youtube.fetch(id)
+                    library.edit(id) {
+                        it.copy(
+                            meta = r.meta.copy(
+                                title = r.meta.title.ifBlank { it.meta.title },
+                                author = r.meta.author.ifBlank { it.meta.author },
+                                description = r.meta.description.ifBlank { it.meta.description },
+                                durationSec = if (r.meta.durationSec > 0) r.meta.durationSec else it.meta.durationSec,
+                            ),
+                            chapters = if (r.chapters.isNotEmpty()) r.chapters else it.chapters,
+                        )
+                    }
+                    r.transcript?.let { library.saveTranscript(id, it) }
+                    r
+                } finally { fetching.remove(id) }
+            }
+        }
+        job.start()
+        return job.await()
     }
 
     /** Videos not watched yet, in the order given. */
@@ -339,7 +470,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost {
     fun savePlaylist(listId: String, r: app.marginalia.data.PlaylistImport.Result): String {
         val pid = "pl-$listId"
         val now = System.currentTimeMillis()
-        r.videos.forEach { m -> if (library.get(m.id) == null) library.upsert(app.marginalia.data.SavedVideo(meta = m, playlistId = pid, addedAt = now)) }
+        library.upsertAll(r.videos.distinctBy { it.id }.filter { library.get(it.id) == null }.map { app.marginalia.data.SavedVideo(meta = it, playlistId = pid, addedAt = now) })
         playlists.put(app.obsi.core.data.Playlist(pid, r.title, listId, r.videos.map { it.id }, now))
         return pid
     }
