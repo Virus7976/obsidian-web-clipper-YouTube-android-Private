@@ -29,7 +29,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
-class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp {
+class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.core.widget.WidgetPlayerApp {
     override lateinit var settings: SettingsStore
         private set
     lateinit var library: Library
@@ -512,6 +512,14 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp {
     override val playerAppName = "ObsiTube"
 
     override val lockHost by lazy { app.marginalia.ui.AppLockHost(this) }
+
+    /** The "Now playing" home-screen widget drives the shared player. */
+    override val widgetPlayer by lazy { app.obsi.core.widget.MediaWidgetPlayer(this) }
+
+    /** The widget's Play, a headset or the media card after Android closed the app: the last video you played, from its place. */
+    override fun resumeItem(): PlayerHost.Upcoming? =
+        library.videos.value.filter { it.playedAt > 0 }.maxByOrNull { it.playedAt }
+            ?.let { PlayerHost.Upcoming(it.meta.id, it.meta.title, it.meta.author, it.resumeSec) }
 
     override fun nowPlayingIntent(context: android.content.Context): android.content.Intent =
         android.content.Intent(context, MainActivity::class.java)
