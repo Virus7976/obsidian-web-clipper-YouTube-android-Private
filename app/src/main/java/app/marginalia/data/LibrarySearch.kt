@@ -126,7 +126,7 @@ object LibrarySearch {
                 if (f == null) { ok = false; break }
                 total += f.score * 2.5
             }
-            if (ok) out += Hit(HitKind.Playlist, p.title, "${p.videoIds.size} video${if (p.videoIds.size == 1) "" else "s"}", score = total, ref = p.id)
+            if (ok) out += Hit(HitKind.Playlist, p.title, if (p.folder) "Folder · " + app.obsi.core.data.PlaylistTree.countLabel(playlists, p.id) else "${p.videoIds.size} video${if (p.videoIds.size == 1) "" else "s"}", score = total, ref = p.id)
         }
 
         // ---- channels

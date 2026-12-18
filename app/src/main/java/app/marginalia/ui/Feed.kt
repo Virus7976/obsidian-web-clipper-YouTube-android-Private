@@ -58,7 +58,7 @@ import app.marginalia.data.libraryIds
 import app.marginalia.data.YouTube
 import coil3.compose.AsyncImage
 
-val FeedFilters = listOf("all" to "All", "new" to "New", "library" to "In library")
+val FeedFilters = listOf("all" to "All", "new" to "New", "unwatched" to "Not watched", "library" to "In library")
 
 /** The newest videos from the channels you follow: your channels across the top, then a tight list. */
 fun LazyListScope.feedTab(
@@ -140,9 +140,11 @@ fun LazyListScope.feedTab(
     }
     val byId = library.associateBy { it.meta.id }
     val inLibrary = libraryIds(library)
+    val hidden = feed.hidden.toHashSet()
     val shown = feed.items.filter { v ->
-        matchesQuery(query, v.meta.title, v.channelName) && when (filter) {
+        v.meta.id !in hidden && matchesQuery(query, v.meta.title, v.channelName) && when (filter) {
             "new" -> v.meta.id !in inLibrary
+            "unwatched" -> byId[v.meta.id]?.done != true
             "library" -> v.meta.id in inLibrary
             else -> true
         }

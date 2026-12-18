@@ -1,6 +1,7 @@
 package app.marginalia.ui
 
 import app.obsi.core.ui.*
+import app.obsi.core.data.PlaylistTree
 
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
@@ -97,7 +98,8 @@ fun VideoTools(
 fun SavePickedSheet(metas: List<app.marginalia.data.VideoMeta>, suggested: String, onDismiss: () -> Unit) {
     val app = LocalApp.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val mine by app.playlists.all.collectAsState()
+    val all by app.playlists.all.collectAsState()
+    val mine = PlaylistTree.lists(all)
     var name by remember { mutableStateOf(suggested) }
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
     fun done(pid: String, title: String) {
@@ -127,7 +129,7 @@ fun SavePickedSheet(metas: List<app.marginalia.data.VideoMeta>, suggested: Strin
                     val p = mine[i]
                     androidx.compose.material3.ListItem(
                         headlineContent = { Text(p.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-                        supportingContent = { Text(videoCount(p.videoIds.size)) },
+                        supportingContent = { Text(listOf(videoCount(p.videoIds.size), PlaylistTree.where(all, p.id)).filter { it.isNotEmpty() }.joinToString(" · ")) },
                         leadingContent = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
                         colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
                         modifier = Modifier.clickable { done(p.id, p.title) },

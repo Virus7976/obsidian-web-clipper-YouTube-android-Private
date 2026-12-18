@@ -59,7 +59,12 @@ data class ChannelVideo(
 data class YtPlaylist(val id: String, val title: String, val thumb: String = "", val count: Long = -1, val author: String = "")
 
 @Serializable
-data class FeedState(val items: List<ChannelVideo> = emptyList(), val updatedAt: Long = 0L)
+data class FeedState(
+    val items: List<ChannelVideo> = emptyList(),
+    val updatedAt: Long = 0L,
+    /** Videos you hid from the feed. They stay hidden when the feed is checked again. */
+    val hidden: List<String> = emptyList(),
+)
 
 class Subscriptions(context: Context) : JsonFileStore<List<Channel>>(File(context.filesDir, "subscriptions.json")) {
     private val _state = MutableStateFlow(readOrNull().orEmpty())
@@ -144,8 +149,22 @@ class FeedStore(context: Context, private val subs: Subscriptions, private val y
         fun afterRefresh(old: FeedState, channels: List<Channel>, fetched: List<List<ChannelVideo>?>, now: Long): FeedState {
             val merged = channels.flatMapIndexed { i, c -> fetched.getOrNull(i) ?: old.items.filter { it.channelUrl == c.url } }
             val sorted = merged.distinctBy { it.meta.id }.sortedByDescending { it.publishedMs }
-            return FeedState(sorted, if (fetched.any { it != null }) now else old.updatedAt)
+            val ids = sorted.mapTo(HashSet()) { it.meta.id }
+            // A hidden video that left the feed is forgotten, so the list does not grow for ever.
+            return FeedState(sorted, if (fetched.any { it != null }) now else old.updatedAt, old.hidden.filter { it in ids })
         }
+    }
+
+    /** Hides one video from the feed. */
+    fun hide(id: String) {
+        _state.update { if (id in it.hidden) it else it.copy(hidden = it.hidden + id) }
+        persist(_state.value)
+    }
+
+    /** Shows a hidden video again. */
+    fun unhide(id: String) {
+        _state.update { it.copy(hidden = it.hidden - id) }
+        persist(_state.value)
     }
 
     /** Drops a channel's videos from the feed right away. */
