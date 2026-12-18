@@ -126,8 +126,46 @@ class YouTube(private val settings: () -> AppSettings) {
                 transcript = words
                 error = null
             }
+            // No lyrics anywhere: the same song uploaded again (its music video, a lyric video) often has captions.
+            if (words == null) runCatching { captionsOfSameSong(finalMeta, artist) }.getOrNull()?.let {
+                transcript = it
+                error = null
+            }
         }
         FetchResult(finalMeta, parseChapters(finalMeta.description), transcript, error)
+    }
+
+    /**
+     * The captions of another upload of the same song: same length (3 seconds either way) and every word of
+     * its name in the title. A song on a "- Topic" channel has no captions, but its music video often does.
+     */
+    private suspend fun captionsOfSameSong(meta: VideoMeta, artist: String): TranscriptData? {
+        if (meta.durationSec < 20) return null
+        val song = Lyrics.songOf(meta.title, meta.channel)
+        val name = Lyrics.original(song.track).ifBlank { song.track }
+        val who = artist.ifBlank { song.artist }
+        fun words(s: String) = s.lowercase().split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length > 1 }.toSet()
+        val mine = words(name)
+        if (mine.isEmpty()) return null
+        val hits = ChannelSource.search(this, "$who $name".trim())
+        val same = hits.filterIsInstance<ChannelSource.Hit.Vid>().map { it.video }
+            .filter { it.meta.id != meta.id && kotlin.math.abs(it.meta.durationSec - meta.durationSec) <= 3 && words(it.meta.title).containsAll(mine) }
+            .take(3)
+        for (v in same) {
+            val t = runCatching { captionsOnly(v.meta.id) }.getOrNull() ?: continue
+            if (t.cues.isNotEmpty() && !musicOnly(t)) return t.copy(auto = true)
+        }
+        return null
+    }
+
+    /** Only the captions of [id], with no lyrics and no other tries. */
+    private suspend fun captionsOnly(id: String): TranscriptData? {
+        for (client in listOf("ANDROID", "IOS")) {
+            val resp = runCatching { playerResponse(id, client) }.getOrNull() ?: continue
+            val found = captionTracks(resp)
+            if (found.isNotEmpty()) return runCatching { downloadTrack(pickTrack(found, settings().captionLang)) }.getOrNull()
+        }
+        return null
     }
 
     /** Captions that say nothing but "[Music]", "♪" and the like. */

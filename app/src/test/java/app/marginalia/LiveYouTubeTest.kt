@@ -37,6 +37,24 @@ class LiveYouTubeTest {
         assertTrue(doc.words.size > 20)
     }
 
+    /** A "- Topic" song with no captions and no lyrics gets the captions of its music video. */
+    @Test
+    fun aTopicSongBorrowsItsMusicVideosCaptions() {
+        assumeTrue(System.getenv("YT_LIVE") == "1")
+        val r = runBlocking { yt.fetch("GlJ_y_h_pBs") }
+        println("TOPIC SONG cues=${r.transcript?.cues?.size} first=${r.transcript?.cues?.take(2)?.joinToString(" / ") { it.text }}")
+        assertTrue((r.transcript?.cues?.size ?: 0) > 10)
+    }
+
+    /** A "- Topic" channel has no Videos tab, so its page lists its songs instead. */
+    @Test
+    fun aTopicChannelListsItsSongs() {
+        assumeTrue(System.getenv("YT_LIVE") == "1")
+        val o = runBlocking { app.marginalia.data.ChannelSource.open(yt, "https://www.youtube.com/channel/UCaiSzvCkWcNmqPRB8coqMqw") }
+        println("TOPIC CHANNEL ${o.channel.name} songs=${o.videos.size} first=${o.videos.take(3).joinToString { it.meta.title }}")
+        assertTrue(o.videos.isNotEmpty())
+    }
+
     /** Every fallback tier, one at a time, so a broken one shows up by name. */
     @Test
     fun everyStreamTierIsTriedAndAtLeastOneWorks() {

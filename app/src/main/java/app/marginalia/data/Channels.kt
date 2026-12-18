@@ -263,9 +263,13 @@ object ChannelSource {
         val wanted = listOf(ChannelTabs.SHORTS, ChannelTabs.LIVESTREAMS, ChannelTabs.PLAYLISTS)
         val tabs = wanted.mapNotNull { k -> info.tabs.firstOrNull { k in it.contentFilters }?.let { Tab(k, it) } }
         val handle = listOf(url, info.originalUrl.orEmpty()).firstNotNullOfOrNull { Regex("/(@[A-Za-z0-9_.-]+)").find(it)?.groupValues?.get(1) }.orEmpty()
+        var videos = videosOf(page?.relatedItems.orEmpty(), channel)
+        var cursor = Cursor(tab, page?.nextPage)
+        // A "- Topic" channel has no Videos tab. Its songs are in YouTube Music's song search.
+        if (videos.isEmpty()) runCatching { topicSongs(channel) }.getOrNull()?.let { (v, c) -> videos = v; cursor = c }
         Opened(
             channel, info.subscriberCount, info.description.orEmpty(),
-            videosOf(page?.relatedItems.orEmpty(), channel), Cursor(tab, page?.nextPage),
+            videos, cursor,
             verified = info.isVerified, banner = avatarOf(info.banners), handle = handle, tabs = tabs,
         )
     }
@@ -282,10 +286,37 @@ object ChannelSource {
         )
     }
 
+    /** The artist of a "- Topic" channel, or null for any other channel. */
+    private fun topicArtist(channel: Channel): String? =
+        channel.name.trim().takeIf { it.endsWith(" - Topic") }?.removeSuffix(" - Topic")?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun byArtist(i: StreamInfoItem, artist: String): Boolean {
+        val a = artist.lowercase()
+        return i.uploaderName.orEmpty().lowercase().split(Regex("""\s*(?:,|&|•|\bx\b|\bfeat\.?|\bft\.?)\s*""")).any { it.trim() == a } ||
+            i.uploaderName.orEmpty().lowercase().contains(a)
+    }
+
+    /** The songs of a "- Topic" channel, from YouTube Music's song search for its artist. */
+    private fun topicSongs(channel: Channel): Pair<List<ChannelVideo>, Cursor>? {
+        val artist = topicArtist(channel) ?: return null
+        val q = ServiceList.YouTube.searchQHFactory.fromQuery(artist, listOf("music_songs"), "")
+        val info = SearchInfo.getInfo(ServiceList.YouTube, q)
+        val songs = info.relatedItems.filterIsInstance<StreamInfoItem>().filter { byArtist(it, artist) }
+            .mapNotNull { video(it, channel, any = true)?.copy(channelUrl = channel.url, channelName = channel.name) }
+        return songs to Cursor(q, info.nextPage)
+    }
+
     suspend fun more(yt: YouTube, channel: Channel, cursor: Cursor): List<ChannelVideo> = withContext(Dispatchers.IO) {
         val tab = cursor.tab ?: return@withContext emptyList()
         val next = cursor.next ?: return@withContext emptyList()
         NewPipeBridge.ensureInit(yt.http)
+        if (tab is org.schabi.newpipe.extractor.linkhandler.SearchQueryHandler) {
+            val artist = topicArtist(channel).orEmpty()
+            val page = SearchInfo.getMoreItems(ServiceList.YouTube, tab, next)
+            cursor.next = page.nextPage
+            return@withContext page.items.filterIsInstance<StreamInfoItem>().filter { artist.isEmpty() || byArtist(it, artist) }
+                .mapNotNull { video(it, channel, any = true)?.copy(channelUrl = channel.url, channelName = channel.name) }
+        }
         val page = ChannelTabInfo.getMoreItems(ServiceList.YouTube, tab, next)
         cursor.next = page.nextPage
         videosOf(page.items, channel)
