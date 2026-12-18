@@ -1,5 +1,7 @@
 package app.marginalia.ui
 
+import app.obsi.core.widget.WidgetActions
+
 import app.obsi.core.ui.rememberOtherHits
 import app.obsi.core.ui.rememberOthersDue
 import app.obsi.core.*
@@ -168,6 +170,17 @@ fun HomeScreen(
         }
     }
     val dueCount = ownDue + othersDue
+
+    // The Continue widget's Add and Search buttons.
+    val widgetAsk by WidgetActions.asked.collectAsState()
+    LaunchedEffect(widgetAsk) {
+        when (widgetAsk) {
+            WidgetActions.ADD -> { addInitial = null; addOpen = true }
+            WidgetActions.SEARCH -> searchOpen = true
+            else -> return@LaunchedEffect
+        }
+        WidgetActions.asked.value = null
+    }
 
     // A playlist link that came from the YouTube app opens the Add pop-up with it filled in.
     LaunchedEffect(incoming) {
