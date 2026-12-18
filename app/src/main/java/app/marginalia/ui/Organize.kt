@@ -325,7 +325,7 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
                     ListRow(Icons.Rounded.Description, "Open note") { if (openVideoNote(ctx, app, v)) onDismiss() }
                     RowDivider()
                 }
-                ListRow(Icons.Rounded.Person, "Go to ${v.meta.author.ifBlank { "the channel" }}") { nav.openChannelOfVideo(videoId); onDismiss() }
+                ListRow(Icons.Rounded.Person, "Go to ${v.meta.uploader.ifBlank { "the channel" }}") { nav.openChannelOfVideo(videoId); onDismiss() }
                 RowDivider()
                 // Where you stopped, so YouTube picks up at the same place.
                 val at = if (app.player.state.value.videoId == videoId) app.player.state.value.positionSec else v.positionSec

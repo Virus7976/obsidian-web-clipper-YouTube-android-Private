@@ -183,6 +183,11 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         feed = app.marginalia.data.FeedStore(this, subscriptions, youtube)
         val finder = StreamFinder(youtube) { settings.value }
         audio = AudioCache(this, youtube, finder) { settings.value }
+        // A video saved for offline gets its words too, so it reads offline as well as it plays.
+        appScope.launch {
+            var before = audio.saved.value
+            audio.saved.collect { now -> (now - before).takeIf { it.isNotEmpty() }?.let { fetchAllLater(it.toList()) }; before = now }
+        }
         player = PlayerHost(this, app.marginalia.player.YouTubeSource(this, finder, { audio }, { settings.value }), { settings.value })
         player.artworkFor = { id -> "https://i.ytimg.com/vi/$id/hqdefault.jpg" }
         player.onEnded = {
@@ -427,16 +432,23 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
      */
     suspend fun fetchVideo(id: String, force: Boolean = false): app.marginalia.data.FetchResult? {
         val v = library.get(id) ?: return null
-        if (!force && v.meta.published.isNotBlank() && library.hasTranscript(id)) return null
+        if (!force && v.meta.published.isNotBlank() && library.hasTranscript(id)) { findAuthorSoon(id); return null }
         val job = fetching.computeIfAbsent(id) {
             appScope.async(kotlinx.coroutines.Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
                     val r = youtube.fetch(id)
                     library.edit(id) {
+                        val found = it.meta.authorFrom.isNotBlank()
                         it.copy(
                             meta = r.meta.copy(
                                 title = r.meta.title.ifBlank { it.meta.title },
-                                author = r.meta.author.ifBlank { it.meta.author },
+                                // The real author, once found, stays: YouTube only knows the channel.
+                                author = if (found) it.meta.author else r.meta.author.ifBlank { it.meta.author },
+                                channel = r.meta.channel.ifBlank { it.meta.uploader },
+                                authorFrom = it.meta.authorFrom,
+                                original = it.meta.original,
+                                published = if (it.meta.uploaded.isNotBlank()) it.meta.published else r.meta.published.ifBlank { it.meta.published },
+                                uploaded = it.meta.uploaded,
                                 description = r.meta.description.ifBlank { it.meta.description },
                                 durationSec = if (r.meta.durationSec > 0) r.meta.durationSec else it.meta.durationSec,
                             ),
@@ -444,12 +456,62 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
                         )
                     }
                     r.transcript?.let { library.saveTranscript(id, it) }
+                    findAuthorSoon(id)
                     r
                 } finally { fetching.remove(id) }
             }
         }
         job.start()
         return job.await()
+    }
+
+    private val findingAuthor = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Finds who really made the video, once, in the background (see AuthorFinder). [again] looks again,
+     * as "Find the author again" does. An author you set by hand is never changed.
+     */
+    fun findAuthorSoon(id: String, again: Boolean = false) {
+        val v = library.get(id) ?: return
+        if (v.meta.authorFrom == app.obsi.core.data.RealAuthor.From.You.id) return
+        if (!again && v.meta.authorFrom.isNotBlank()) return
+        if (!findingAuthor.add(id)) return
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                if (again) app.obsi.core.ai.AuthorAi.forget(this@MarginaliaApp, id)
+                val opening = library.loadTranscript(id)?.cues?.takeWhile { it.start < 75 }?.joinToString(" ") { it.text }.orEmpty()
+                val f = app.marginalia.data.AuthorFinder.find(this@MarginaliaApp, youtube, v.meta, opening)
+                library.edit(id) { cur ->
+                    if (cur.meta.authorFrom == app.obsi.core.data.RealAuthor.From.You.id) cur
+                    else cur.copy(meta = withAuthor(cur.meta, f.author, f.from.id, f.original, f.originalDate))
+                }
+            } catch (_: Exception) {
+            } finally { findingAuthor.remove(id) }
+        }
+    }
+
+    /** Sets the author by hand. [wholeChannel] makes it the rule for every video from that channel. */
+    fun setAuthor(id: String, author: String, wholeChannel: Boolean) {
+        val v = library.get(id) ?: return
+        val channel = v.meta.uploader
+        val name = author.trim().ifBlank { channel }
+        app.obsi.core.data.ChannelAuthors.set(this, channel, if (wholeChannel) name else null)
+        library.edit(id) { it.copy(meta = withAuthor(it.meta, name, app.obsi.core.data.RealAuthor.From.You.id, it.meta.original, "")) }
+        if (wholeChannel) library.videos.value.filter { it.meta.uploader == channel && it.meta.id != id && it.meta.authorFrom != app.obsi.core.data.RealAuthor.From.You.id }
+            .forEach { o -> library.edit(o.meta.id) { it.copy(meta = withAuthor(it.meta, name, app.obsi.core.data.RealAuthor.From.Rule.id, it.meta.original, "")) } }
+    }
+
+    /** Gets the words (transcript or lyrics) and the author of each video, one after another, in the background. */
+    fun fetchAllLater(ids: List<String>) {
+        if (ids.isEmpty()) return
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            for (id in ids.distinct()) {
+                if (library.get(id) == null) continue
+                if (library.hasTranscript(id) && library.get(id)?.meta?.published?.isNotBlank() == true) { findAuthorSoon(id); continue }
+                runCatching { fetchVideo(id) }
+                kotlinx.coroutines.delay(1_500)
+            }
+        }
     }
 
     /** Videos not watched yet, in the order given. */
@@ -477,6 +539,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         val now = System.currentTimeMillis()
         library.upsertAll(r.videos.distinctBy { it.id }.filter { library.get(it.id) == null }.map { app.marginalia.data.SavedVideo(meta = it, playlistId = pid, addedAt = now) })
         playlists.put(app.obsi.core.data.Playlist(pid, r.title, listId, r.videos.map { it.id }, now))
+        // The words of every video come now, as when you open one: transcripts, or lyrics for songs.
+        fetchAllLater(r.videos.map { it.id })
         return pid
     }
 
@@ -574,3 +638,14 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         }
     }
 }
+
+/** [m] with its real author set. The channel is kept apart; an original's date becomes the publish date. */
+internal fun withAuthor(m: app.marginalia.data.VideoMeta, author: String, from: String, original: String, originalDate: String): app.marginalia.data.VideoMeta =
+    m.copy(
+        author = author,
+        channel = m.uploader,
+        authorFrom = from,
+        original = original,
+        published = originalDate.ifBlank { m.published },
+        uploaded = if (originalDate.isNotBlank()) m.uploaded.ifBlank { m.published } else m.uploaded,
+    )

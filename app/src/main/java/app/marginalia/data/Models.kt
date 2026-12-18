@@ -18,7 +18,17 @@ data class VideoMeta(
     val description: String = "",
     val published: String = "",
     val durationSec: Int = 0,
+    /** The channel that put the video up. Empty on videos saved before 2.72: then [author] is the channel. */
+    val channel: String = "",
+    /** How [author] was found: a [app.obsi.core.data.RealAuthor.From] id. Empty = not looked at yet. */
+    val authorFrom: String = "",
+    /** The first upload of this video, when this one is a re-upload. */
+    val original: String = "",
+    /** When this copy went up, when [published] is the original's date. */
+    val uploaded: String = "",
 ) {
+    /** Who put it up on YouTube. */
+    val uploader: String get() = channel.ifBlank { author }
     val url: String get() = "https://www.youtube.com/watch?v=$id"
     val thumb: String get() = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
 }

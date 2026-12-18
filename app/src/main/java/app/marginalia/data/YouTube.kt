@@ -66,6 +66,7 @@ class YouTube(private val settings: () -> AppSettings) {
             id = id,
             title = title,
             author = author ?: "",
+            channel = author ?: "",
             description = details?.str("shortDescription") ?: "",
             durationSec = details?.str("lengthSeconds")?.toIntOrNull() ?: 0,
         )
@@ -85,6 +86,7 @@ class YouTube(private val settings: () -> AppSettings) {
                     id = id,
                     title = details.str("title") ?: "",
                     author = details.str("author") ?: "",
+                    channel = details.str("author") ?: "",
                     description = details.str("shortDescription") ?: "",
                     durationSec = details.str("lengthSeconds")?.toIntOrNull() ?: 0,
                 )
@@ -99,7 +101,7 @@ class YouTube(private val settings: () -> AppSettings) {
         if (meta == null) {
             val o = runCatching { oembed(id) }.getOrNull()
                 ?: throw YouTubeException("Could not read that video. Check the link and your connection.")
-            meta = VideoMeta(id = id, title = o.first, author = o.second)
+            meta = VideoMeta(id = id, title = o.first, author = o.second, channel = o.second)
         }
         val date = dateJob.await()
         val finalMeta = if (date != null) meta.copy(published = date) else meta
@@ -116,7 +118,22 @@ class YouTube(private val settings: () -> AppSettings) {
                 transcript = null
             }
         }
+        // A song: YouTube has no captions, only machine ones, or only "[Music]". Its lyrics, with times, are the transcript.
+        if ((transcript == null || transcript.auto || musicOnly(transcript)) && Lyrics.looksLikeMusic(finalMeta.title, finalMeta.channel, finalMeta.description)) {
+            val artist = RealAuthor.fromMusic(finalMeta.description, finalMeta.channel)?.name?.substringBefore(',').orEmpty()
+            val words = runCatching { Lyrics.find(finalMeta.title, finalMeta.channel, finalMeta.durationSec, artist) }.getOrNull()
+            if (words != null) {
+                transcript = words
+                error = null
+            }
+        }
         FetchResult(finalMeta, parseChapters(finalMeta.description), transcript, error)
+    }
+
+    /** Captions that say nothing but "[Music]", "♪" and the like. */
+    private fun musicOnly(t: TranscriptData): Boolean {
+        val words = t.cues.joinToString(" ") { it.text }.replace(Regex("""\[[^\]]*]|[♪♫]|\(.*?\)"""), " ").split(Regex("""\s+""")).count { it.any(Char::isLetter) }
+        return words < 15
     }
 
     // ---------- player API ----------
@@ -275,8 +292,11 @@ class YouTube(private val settings: () -> AppSettings) {
         }
     }
 
+    /** Title and channel of another video, from YouTube's small public page. Null when it can't be read. */
+    suspend fun basics(id: String): Pair<String, String>? = runCatching { oembed(id) }.getOrNull()
+
     /** The publish date is not in the app API, so read it off the watch page. Best effort. */
-    private suspend fun watchPageDate(id: String): String? = withContext(Dispatchers.IO) {
+    suspend fun watchPageDate(id: String): String? = withContext(Dispatchers.IO) {
         val req = Request.Builder()
             .url("https://www.youtube.com/watch?v=$id")
             .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36")

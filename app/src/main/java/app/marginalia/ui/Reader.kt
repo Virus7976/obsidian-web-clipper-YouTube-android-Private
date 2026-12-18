@@ -531,7 +531,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 )
                 Group()
                 MenuItem(
-                    text = { Text("Go to ${video.meta.author.ifBlank { "the channel" }}", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                    text = { Text("Go to ${video.meta.uploader.ifBlank { "the channel" }}", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(Icons.Outlined.Person, null) },
                     onClick = { menu = false; nav.openChannelOfVideo(videoId) },
                 )
@@ -912,14 +912,15 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         SmoothSheet(onDismissRequest = { showAbout = false }, sheetState = sheet) {
             Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(video.meta.title, style = MaterialTheme.typography.titleLarge)
-                Text(
-                    listOfNotNull(
-                        video.meta.author.takeIf { it.isNotBlank() },
-                        Template.formatDate(video.meta.published, "D MMM, YYYY"),
-                    ).joinToString("  ·  "),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = scheme.primary,
-                )
+                AuthorLines(video)
+                Template.formatDate(video.meta.published, "D MMM, YYYY")?.takeIf { it.isNotBlank() }?.let { d ->
+                    val up = Template.formatDate(video.meta.uploaded, "D MMM, YYYY").orEmpty()
+                    Text(
+                        if (up.isNotBlank() && up != d) "$d  ·  uploaded $up" else d,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.primary,
+                    )
+                }
                 Text(video.meta.description.trim(), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
             }
         }
