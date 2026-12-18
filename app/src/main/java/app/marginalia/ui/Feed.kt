@@ -199,13 +199,13 @@ fun ChannelVideoRow(
     Row(
         Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongClick?.let { go ->
             { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); go() }
-        }, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.Top,
+        }, onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(168.dp)) {
+        Box(Modifier.width(120.dp)) {
             AsyncImage(
                 v.meta.thumb, null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().androidxAspect().clip(RoundedCornerShape(14.dp)),
+                modifier = Modifier.fillMaxWidth().androidxAspect().clip(RoundedCornerShape(Radius.thumb)),
             )
             if (v.meta.durationSec > 0) Text(
                 YouTube.formatTime(v.meta.durationSec.toDouble()),
@@ -213,7 +213,7 @@ fun ChannelVideoRow(
                 style = MaterialTheme.typography.labelSmall, color = Color.White,
             )
             if (picked != null) Box(
-                Modifier.matchParentSize().clip(RoundedCornerShape(14.dp))
+                Modifier.matchParentSize().clip(RoundedCornerShape(Radius.thumb))
                     .background(if (picked) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else Color(0x33000000)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -228,25 +228,19 @@ fun ChannelVideoRow(
                     .clip(CircleShape).background(Color(0x66000000)),
             ) { Box(Modifier.fillMaxWidth(progress).height(4.dp).background(MaterialTheme.colorScheme.primary)) }
         }
-        Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            if (showChannel) Row(
-                (if (onChannel != null) Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onChannel).padding(end = 6.dp, top = 2.dp, bottom = 2.dp) else Modifier),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (avatar.isNotBlank()) { Avatar(avatar, 24); Spacer(Modifier.width(8.dp)) }
-                Column {
-                    if (v.channelName.isNotBlank()) Text(
-                        v.channelName, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (v.ago.isNotBlank()) Text(v.ago, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            } else if (v.ago.isNotBlank()) Text(v.ago, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (saved) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                Text("In your library", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            }
+        Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            // One quiet line of facts. The channel name opens the channel when that is set.
+            val facts = listOfNotNull(
+                v.channelName.takeIf { showChannel && it.isNotBlank() },
+                v.ago.takeIf { it.isNotBlank() },
+                "Saved".takeIf { saved },
+            ).joinToString(" \u00b7 ")
+            if (facts.isNotBlank()) Text(
+                facts, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = if (onChannel != null && showChannel) Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onChannel) else Modifier,
+            )
         }
         // One quiet three-dot button at the end, like every other list. Everything else is in its menu.
         if (onOptions != null && picked == null) MoreButton(onOptions)
@@ -261,8 +255,11 @@ fun PlayAllRow(playLabel: String?, onPlay: () -> Unit) {
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (playLabel != null) Button(onClick = onPlay, shapes = ButtonDefaults.shapes()) {
-            Icon(Icons.Rounded.PlayArrow, null, Modifier.padding(end = 6.dp).size(20.dp)); Text(playLabel)
+        Surface(onClick = onPlay, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+            Row(Modifier.padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.PlayArrow, null, Modifier.padding(end = 6.dp).size(18.dp))
+                Text(playLabel, style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }

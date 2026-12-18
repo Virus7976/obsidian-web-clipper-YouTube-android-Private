@@ -1,12 +1,14 @@
 package app.marginalia.ui
 
 import app.obsi.core.ai.HighlightContext
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Hub
 import app.obsi.core.ui.TagIdeasRow
 import app.obsi.core.*
 import app.obsi.core.data.*
 import app.obsi.core.obsidian.*
 import app.obsi.core.ui.*
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import app.obsi.core.update.*
 import app.obsi.core.link.*
 import app.obsi.core.share.*
@@ -542,10 +544,7 @@ fun LazyListScope.playlistsTab(
     if (open == null) {
         if (playlists.isEmpty()) {
             item("pl-empty") {
-                Text(
-                    "No playlists yet. Tap New playlist, or tap Add and paste a YouTube playlist link.",
-                    Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                EmptyState(Icons.AutoMirrored.Rounded.PlaylistPlay, "No playlists yet", "Tap New playlist, or tap Add and paste a YouTube playlist link.")
             }
         }
         items(playlists, key = { "pl" + it.id }) { p -> PlaylistRow(p, videos) { onOpenPlaylist(p.id) } }
@@ -664,7 +663,7 @@ fun LazyListScope.queueTab(
 ) {
     val now = nowId?.let { id -> videos.firstOrNull { it.meta.id == id } }
     if (now != null) {
-        item("q-now") { Text("Playing now", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall) }
+        item("q-now") { GroupLabel("Playing now", Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)) }
         item("q-now-row") { QueueRow(now, onClick = { onOpenVideo(now.meta.id) }, onLongClick = { onMore(now.meta.id) }) }
     }
     // Only what can be shown: an id no longer in the library has no row, and is not counted.
@@ -672,15 +671,15 @@ fun LazyListScope.queueTab(
     val rows = queue.mapNotNull { byId[it] }
     item("q-label") {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Up next", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            GroupLabel(if (rows.isEmpty()) "Up next" else "Up next \u00b7 ${rows.size}", Modifier.weight(1f))
             if (rows.isNotEmpty()) {
-                TextButton(onClick = onClear) { Text("Clear") }
                 androidx.compose.foundation.layout.Box {
                     var menu by remember { mutableStateOf(false) }
                     IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Queue options", tint = MaterialTheme.colorScheme.outline) }
                     DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         if (rows.size > 1) MenuItem(text = { Text("Shuffle") }, leadingIcon = { Icon(Icons.Rounded.Shuffle, null) }, onClick = { menu = false; onShuffle() })
                         MenuItem(text = { Text("Save as playlist") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) }, onClick = { menu = false; onSave() })
+                        MenuItem(text = { Text("Clear the queue") }, leadingIcon = { Icon(Icons.Rounded.Close, null) }, onClick = { menu = false; onClear() })
                     }
                 }
             }
@@ -688,9 +687,9 @@ fun LazyListScope.queueTab(
     }
     if (rows.isEmpty()) {
         item("q-empty") {
-            Text(
-                "Nothing is waiting. Open the ⋮ menu on a video and choose Add to queue. When a video ends, the next one starts.",
-                Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            EmptyState(
+                androidx.compose.material.icons.Icons.Rounded.QueueMusic, "Nothing is waiting",
+                "Open the \u22ee menu on a video and choose Add to queue. When a video ends, the next one starts.",
             )
         }
     }
@@ -708,16 +707,16 @@ fun QueueRow(v: SavedVideo, onClick: () -> Unit, onLongClick: (() -> Unit)? = nu
     Row(
         Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongClick?.let { go ->
             { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); go() }
-        }, onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
+        }, onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
             model = v.meta.thumb, contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.width(96.dp).androidxAspect().clip(RoundedCornerShape(14.dp)),
+            modifier = Modifier.width(104.dp).androidxAspect().clip(RoundedCornerShape(Radius.thumb)),
         )
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            Text(v.meta.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            Text(v.meta.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OfflineBadge(v.meta.id)
         }
         when (picked) {
@@ -753,7 +752,8 @@ fun OfflineBadge(id: String) {
     val scheme = MaterialTheme.colorScheme
     val (icon, text, color) = when {
         busy != null -> Triple(Icons.Rounded.Download, if (busy!! < 0f) "Saving…" else "Saving ${(busy!! * 100).toInt()}%", scheme.primary)
-        isSaved -> Triple(Icons.Rounded.CheckCircle, "Offline", scheme.primary)
+        // On the phone is a fact, not news: quiet grey. Only saving and a failure get colour.
+        isSaved -> Triple(Icons.Rounded.DownloadDone, "Offline", scheme.onSurfaceVariant)
         isFailed -> Triple(Icons.Rounded.ErrorOutline, "Save failed", scheme.error)
         else -> return
     }

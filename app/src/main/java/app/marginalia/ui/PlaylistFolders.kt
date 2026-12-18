@@ -1,5 +1,6 @@
 package app.marginalia.ui
 
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -88,6 +89,7 @@ import app.obsi.core.ui.SheetPages
 import app.obsi.core.ui.SmoothSheet
 import app.obsi.core.ui.TextStep
 import app.obsi.core.ui.videoCount
+import app.obsi.core.ui.EmptyState
 
 /**
  * Where you are among your playlists and what is open over them. Folders nest like folders on a computer;
@@ -216,14 +218,11 @@ fun LazyListScope.playlistsPage(
         PlaylistsHeader(ui, all, here, sort, onSort, onBack = { if (!ui.up(all)) onBack() })
     }
     if (nodes.isEmpty()) item("plp-empty") {
-        Text(
-            when {
-                searching -> "Nothing matches \"$query\"."
-                here != null -> "This folder is empty. Hold a playlist and tap Move to put it here."
-                else -> "No playlists yet. Tap + to make one, or paste a YouTube playlist link in Add."
-            },
-            Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        when {
+            searching -> Text("Nothing matches \"$query\".", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            here != null -> EmptyState(androidx.compose.material.icons.Icons.Rounded.Folder, "This folder is empty", "Hold a playlist and tap Move to put it here.")
+            else -> EmptyState(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.PlaylistPlay, "No playlists yet", "Tap + to make one, or paste a YouTube playlist link in Add.")
+        }
     }
     items(nodes, key = { "plp" + it.id }) { p ->
         val picked = ui.picked
