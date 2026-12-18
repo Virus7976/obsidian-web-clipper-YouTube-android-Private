@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
@@ -214,22 +215,12 @@ fun LazyListScope.playlistsPage(
     item("plp-head") {
         PlaylistsHeader(ui, all, here, sort, onSort, onBack = { if (!ui.up(all)) onBack() })
     }
-    item("plp-new") {
-        Row(Modifier.padding(horizontal = 10.dp)) {
-            TextButton(onClick = { ui.newPlaylist = true }) {
-                Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("New playlist")
-            }
-            TextButton(onClick = { ui.newFolder = true }) {
-                Icon(Icons.Rounded.CreateNewFolder, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("New folder")
-            }
-        }
-    }
     if (nodes.isEmpty()) item("plp-empty") {
         Text(
             when {
                 searching -> "Nothing matches \"$query\"."
                 here != null -> "This folder is empty. Hold a playlist and tap Move to put it here."
-                else -> "No playlists yet. Tap New playlist, or tap Add and paste a YouTube playlist link."
+                else -> "No playlists yet. Tap + to make one, or paste a YouTube playlist link in Add."
             },
             Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -261,9 +252,19 @@ private fun PlaylistsHeader(ui: PlaylistsUi, all: List<Playlist>, here: Playlist
     var menu by remember { mutableStateOf(false) }
     val kids = PlaylistTree.children(all, ui.folder)
     val title = here?.title ?: "Playlists"
-    val subtitle = if (here == null) "${PlaylistTree.lists(all).size}"
+    val n = PlaylistTree.lists(all).size
+    val subtitle = if (here == null) (if (n == 1) "1 playlist" else "$n playlists")
         else (listOf("Playlists") + PlaylistTree.path(all, here.id).map { it.title }).joinToString(" › ")
+    var adding by remember { mutableStateOf(false) }
     SheetHeader(title, subtitle, onBack = onBack, modifier = Modifier.padding(end = 4.dp), trailing = {
+        // New playlist and New folder live behind one +, so the page starts with your playlists, not buttons.
+        Box {
+            IconButton(onClick = { adding = true }) { Icon(Icons.Rounded.Add, "New playlist or folder") }
+            DrawerMenu(expanded = adding, onDismissRequest = { adding = false }) {
+                MenuItem(text = { Text("New playlist") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) }, onClick = { adding = false; ui.newPlaylist = true })
+                MenuItem(text = { Text("New folder") }, leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, null) }, onClick = { adding = false; ui.newFolder = true })
+            }
+        }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
             DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -378,7 +379,7 @@ fun MoveToFolderPanel(ids: List<String>, onBack: (() -> Unit)?, onDone: (String)
 @Composable
 fun MoveToFolderSheet(ids: List<String>, onDismiss: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
         MoveToFolderPanel(ids, onBack = null) { name ->
             android.widget.Toast.makeText(ctx, "Moved to $name.", android.widget.Toast.LENGTH_SHORT).show()
             onDismiss()
@@ -404,7 +405,7 @@ fun PlaylistOptionsSheet(id: String, ui: PlaylistsUi, inside: Boolean, onOpen: (
     val scheme = MaterialTheme.colorScheme
     val ids = PlaylistTree.videoIds(all, p.id)
     val where = PlaylistTree.where(all, p.id)
-    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
         SheetPages(step, onBack = back) { page ->
             when (page) {
                 null -> Column(
@@ -515,7 +516,7 @@ fun SortIntoFoldersSheet(folder: String, onDismiss: () -> Unit, onApplied: (befo
         if (plan == null) failed = true
     }
     val scheme = MaterialTheme.colorScheme
-    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val ready = plan
             SheetHeader("Sort into folders", when {

@@ -914,7 +914,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         doc?.let { d -> d.wordAtTime(sec).takeIf { it >= 0 }?.let { tview?.scrollToWord(it) } }
     }, onDismiss = { showComments = false })
     if (showAbout) {
-        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
         SmoothSheet(onDismissRequest = { showAbout = false }, sheetState = sheet) {
             Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(video.meta.title, style = MaterialTheme.typography.titleLarge)

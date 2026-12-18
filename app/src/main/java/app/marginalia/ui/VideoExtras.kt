@@ -150,7 +150,7 @@ internal fun CommentsSheet(videoId: String, durationSec: Double, onSeek: (Double
     fun toggle(c: ChannelSource.Comment) {
         if (threads.containsKey(c)) threads.remove(c) else { threads[c] = Thread(); loadReplies(c) }
     }
-    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
         Text("Comments", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
         LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
             items(items, key = null) { c ->

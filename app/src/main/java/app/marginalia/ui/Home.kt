@@ -270,7 +270,10 @@ fun HomeScreen(
             ),
         ) {
             // The page's name, large, like a title in Apple's apps. The tabs that change it are at the bottom.
-            item("head") {
+            // An inner page (Playlists, one playlist, Pinned) has its own title row, so this one steps aside:
+            // two titles stacked on top of each other look cluttered.
+            val innerPage = showLibrary && (page != null || (openPlaylist != null && playlists.any { it.id == openPlaylist }))
+            if (!innerPage) item("head") {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (visibleTabs.size > 1) HomeTabs.getValue(tab.takeIf { it in visibleTabs } ?: visibleTabs.first()) else "ObsiTube",
