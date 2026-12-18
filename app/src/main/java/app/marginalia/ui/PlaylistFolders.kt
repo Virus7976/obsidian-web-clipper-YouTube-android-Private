@@ -270,7 +270,7 @@ private fun PlaylistsHeader(ui: PlaylistsUi, all: List<Playlist>, here: Playlist
                 fun go(block: () -> Unit) { menu = false; block() }
                 if (kids.isNotEmpty()) MenuItem(text = { Text("Select") }, leadingIcon = { Icon(Icons.Rounded.Checklist, null) }, onClick = { go { ui.picked = emptyList() } })
                 if (aiReady && kids.count { !it.folder && it.id != WATCH_LATER } >= 2) {
-                    MenuItem(text = { Text("Sort into folders") }, leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) }, onClick = { go { ui.sorting = true } })
+                    MenuItem(text = { Text("Sort with AI") }, leadingIcon = { Icon(Icons.Rounded.FolderOpen, null) }, onClick = { go { ui.sorting = true } })
                 }
                 MenuDivider()
                 PlaylistTree.ListSorts.forEach { (id, label) ->

@@ -55,17 +55,24 @@ object PlaylistImport {
         val url = "https://www.youtube.com/playlist?list=$listId"
         val info = PlaylistInfo.getInfo(service, url)
         val out = ArrayList<VideoMeta>()
-        fun take(items: List<org.schabi.newpipe.extractor.stream.StreamInfoItem>) {
+        val seen = HashSet<String>()
+        /** Adds the new videos of a page. Gives how many were new. */
+        fun take(items: List<org.schabi.newpipe.extractor.stream.StreamInfoItem>): Int {
+            var added = 0
             for (i in items) {
                 val id = YouTube.extractId(i.url) ?: continue
-                if (out.none { it.id == id }) out += VideoMeta(id, i.name, i.uploaderName.orEmpty(), durationSec = i.duration.coerceAtLeast(0).toInt())
+                if (seen.add(id)) { out += VideoMeta(id, i.name, i.uploaderName.orEmpty(), durationSec = i.duration.coerceAtLeast(0).toInt(), channel = i.uploaderName.orEmpty()); added++ }
             }
+            return added
         }
         take(info.relatedItems)
         var page = info.nextPage
-        while (page != null && out.size < MAX) {
+        // A YouTube Music mix ("RD…") never ends: it gives the same songs again. Stop at a page with nothing new.
+        var pages = 0
+        while (page != null && out.size < MAX && pages < 60) {
             val more = PlaylistInfo.getMoreItems(service, url, page)
-            take(more.items)
+            pages++
+            if (take(more.items) == 0) break
             page = more.nextPage
         }
         if (out.isEmpty()) throw YouTubeException("That playlist has no videos I can read. It may be private.")

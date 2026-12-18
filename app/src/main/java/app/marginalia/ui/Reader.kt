@@ -1,4 +1,5 @@
 package app.marginalia.ui
+import app.marginalia.data.SongWords
 import app.obsi.core.ui.HighlightNoteBar
 import app.obsi.core.ui.ColourGuideMenuItem
 import app.obsi.core.ui.ContextMenuItem
@@ -207,6 +208,11 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     var status by remember(videoId) { mutableStateOf(Status.Loading) }
     var failure by remember(videoId) { mutableStateOf<String?>(null) }
     var retry by remember(videoId) { mutableIntStateOf(0) }
+    // Words made by listening come a while later: load them when they are done.
+    LaunchedEffect(videoId) {
+        var was = false
+        SongWords.busy.collect { b -> val now = videoId in b; if (was && !now) retry++; was = now }
+    }
 
     var showSave by remember { mutableStateOf(false) }
     var showHighlights by remember { mutableStateOf(false) }

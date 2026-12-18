@@ -121,7 +121,7 @@ class YouTube(private val settings: () -> AppSettings) {
         // A song: YouTube has no captions, only machine ones, or only "[Music]". Its lyrics, with times, are the transcript.
         if ((transcript == null || transcript.auto || musicOnly(transcript)) && Lyrics.looksLikeMusic(finalMeta.title, finalMeta.channel, finalMeta.description)) {
             val artist = RealAuthor.fromMusic(finalMeta.description, finalMeta.channel)?.name?.substringBefore(',').orEmpty()
-            val words = runCatching { Lyrics.find(finalMeta.title, finalMeta.channel, finalMeta.durationSec, artist) }.getOrNull()
+            val words = runCatching { Lyrics.find(finalMeta.title, finalMeta.channel, finalMeta.durationSec, artist, id) }.getOrNull()
             if (words != null) {
                 transcript = words
                 error = null

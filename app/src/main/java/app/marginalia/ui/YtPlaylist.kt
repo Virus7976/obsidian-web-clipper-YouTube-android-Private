@@ -138,7 +138,12 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
         loading = true
         scope.launch {
             runCatching { PlaylistImport.more(app.youtube, listId, page) }
-                .onSuccess { m -> videos = (videos + m.videos).distinctBy { it.meta.id }; next = m.next?.takeIf { m.videos.isNotEmpty() } }
+                .onSuccess { m ->
+                    val before = videos.size
+                    videos = (videos + m.videos).distinctBy { it.meta.id }
+                    // A YouTube Music mix repeats itself forever: a page with nothing new is the end.
+                    next = m.next?.takeIf { videos.size > before }
+                }
                 .onFailure { next = null }
             loading = false
         }

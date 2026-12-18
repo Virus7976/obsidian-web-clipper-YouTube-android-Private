@@ -456,6 +456,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
                         )
                     }
                     r.transcript?.let { library.saveTranscript(id, it) }
+                    // A song with no captions and no lyrics anywhere: listen to it, when a transcript service is set up.
+                    if (r.transcript == null && app.obsi.core.data.Lyrics.looksLikeMusic(r.meta.title, r.meta.channel, r.meta.description)) listenForWords(id)
                     findAuthorSoon(id)
                     r
                 } finally { fetching.remove(id) }
@@ -499,6 +501,13 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         library.edit(id) { it.copy(meta = withAuthor(it.meta, name, app.obsi.core.data.RealAuthor.From.You.id, it.meta.original, "")) }
         if (wholeChannel) library.videos.value.filter { it.meta.uploader == channel && it.meta.id != id && it.meta.authorFrom != app.obsi.core.data.RealAuthor.From.You.id }
             .forEach { o -> library.edit(o.meta.id) { it.copy(meta = withAuthor(it.meta, name, app.obsi.core.data.RealAuthor.From.Rule.id, it.meta.original, "")) } }
+    }
+
+    /** Listens to a video for its words, in the background, and keeps them as its transcript. */
+    fun listenForWords(id: String, force: Boolean = false) {
+        appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            app.marginalia.data.SongWords.listen(this@MarginaliaApp, id, force)?.let { library.saveTranscript(id, it) }
+        }
     }
 
     /** Gets the words (transcript or lyrics) and the author of each video, one after another, in the background. */
