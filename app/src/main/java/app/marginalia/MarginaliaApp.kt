@@ -190,6 +190,13 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         }
         player = PlayerHost(this, app.marginalia.player.YouTubeSource(this, finder, { audio }, { settings.value }), { settings.value })
         player.artworkFor = { id -> "https://i.ytimg.com/vi/$id/hqdefault.jpg" }
+        // Songs start as sound only: the picture costs about five times the battery. Tap Watch to see it.
+        player.soundOnly = { id ->
+            library.get(id)?.let { v ->
+                v.meta.authorFrom == "music" ||
+                    app.obsi.core.data.Lyrics.looksLikeMusic(v.meta.title, v.meta.channel, v.meta.description)
+            } ?: false
+        }
         player.onEnded = {
             val ended = player.state.value.videoId
             ended?.let { markWatched(it); autoClip(it) }

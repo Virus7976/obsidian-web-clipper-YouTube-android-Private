@@ -364,7 +364,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     LaunchedEffect(canWatch) {
         if (!videoAsked && canWatch) {
             videoAsked = true
-            if (!alreadyPlaying && settings.pinPlayer && !ps.value.videoOn) app.player.setVideo(true)
+            // A song stays sound only: the picture costs about five times the battery. Watch in the menu shows it.
+            val song = app.player.soundOnly?.invoke(videoId) == true
+            if (!alreadyPlaying && settings.pinPlayer && !song && !ps.value.videoOn) app.player.setVideo(true)
         }
     }
     // Find in this video. Searches only this transcript, nothing else.
