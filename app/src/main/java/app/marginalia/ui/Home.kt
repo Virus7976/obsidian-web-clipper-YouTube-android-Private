@@ -454,7 +454,7 @@ fun HomeScreen(
                 } else when (settings.libraryLayout) {
                     "grid" -> items(shown.chunked(2), key = { "g" + it.first().meta.id }) { pair -> VideoGridRow(pair, onOpen, more) }
                     "compact" -> items(shown, key = { "c" + it.meta.id }) { v -> VideoCompactRow(v, onOpen, more) }
-                    else -> items(shown, key = { "v" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { SwipeDone(v.done, { toggleDone(v.meta.id) }) { VideoRow(v, more) { onOpen(v.meta.id) } } } }
+                    else -> items(shown, key = { "v" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { VideoRow(v, more) { onOpen(v.meta.id) } } } }
                 }
             }
 
@@ -872,7 +872,7 @@ private fun VideoCard(v: SavedVideo, onMore: (String) -> Unit, pinned: Boolean =
 private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, reviewCount: Int, onSelect: (String) -> Unit) =
     FloatingTabs(
         ids.map { id ->
-            val n = if (id == "queue") queueCount else if (id == "review") reviewCount else 0
+            val n = if (id == "review") reviewCount else 0
             TabItem(id, HomeTabs.getValue(id), tabIcon(id), n.takeIf { it > 0 }?.toString())
         },
         selected, onSelect,
@@ -916,33 +916,17 @@ private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String
     }
 }
 
-/** Swipe a row to the right to mark it done, or not done. The row comes back to its place. */
+/**
+ * Swipe a row right to mark it done (or not done), left to pin it (or unpin it). One action each way,
+ * only past a clear line, never from a tap or a quick flick: see [app.obsi.core.ui.SwipeRow].
+ */
 @Composable
-private fun SwipeDone(done: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
-    val state = androidx.compose.material3.rememberSwipeToDismissBoxState()
-    val scope = rememberCoroutineScope()
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val scheme = MaterialTheme.colorScheme
-    androidx.compose.material3.SwipeToDismissBox(
-        state = state,
-        enableDismissFromEndToStart = false,
-        onDismiss = {
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-            onToggle()
-            scope.launch { state.snapTo(androidx.compose.material3.SwipeToDismissBoxValue.Settled) }
-        },
-        backgroundContent = {
-            Row(
-                Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(26.dp)).background(scheme.surfaceContainerHigh).padding(start = 24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.Check, null, tint = scheme.primary)
-                Spacer(Modifier.width(10.dp))
-                Text(if (done) "Not done" else "Done", style = MaterialTheme.typography.labelLarge)
-            }
-        },
-    ) { Box(Modifier.background(MaterialTheme.colorScheme.background)) { content() } }
-}
+private fun SwipeDone(done: Boolean, onToggle: () -> Unit, pinned: Boolean, onPin: () -> Unit, content: @Composable () -> Unit) =
+    app.obsi.core.ui.SwipeRow(
+        start = app.obsi.core.ui.SwipeAction(if (done) "Not done" else "Done", Icons.Rounded.Check, onToggle),
+        end = app.obsi.core.ui.SwipeAction(if (pinned) "Unpin" else "Pin", Icons.Rounded.PushPin, onPin),
+        content = content,
+    )
 
 /** A section title with a See all button that opens that section on its own page. */
 @Composable

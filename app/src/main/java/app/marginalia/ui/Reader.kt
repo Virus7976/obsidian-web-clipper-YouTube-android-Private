@@ -286,7 +286,11 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     LaunchedEffect(videoId, retry) {
         if (transcript == null) transcript = withContext(Dispatchers.IO) { app.library.loadTranscript(videoId) }
         if (transcript != null) status = Status.Ready
-        if (transcript != null && video.meta.published.isNotBlank()) return@LaunchedEffect
+        if (transcript != null && video.meta.published.isNotBlank()) {
+            // A song whose words were only heard gets one more look; better words replace them here too.
+            runCatching { app.fetchVideo(videoId) }.getOrNull()?.transcript?.let { transcript = it }
+            return@LaunchedEffect
+        }
         if (transcript == null) status = Status.Loading
         runCatching { app.fetchVideo(videoId, force = true) }
             .onSuccess { r ->

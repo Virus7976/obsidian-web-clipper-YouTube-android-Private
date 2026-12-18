@@ -430,6 +430,13 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
             .forEach { library.remove(it.meta.id) }
     }
 
+    /** A song whose words were only heard by the speech service, not yet looked up again. See SongWords.lookAgain. */
+    private fun heardOnly(id: String): Boolean {
+        val v = library.get(id) ?: return false
+        if (v.meta.authorFrom != "music" && !app.obsi.core.data.Lyrics.looksLikeMusic(v.meta.title, v.meta.channel, v.meta.description)) return false
+        return app.marginalia.data.SongWords.lookAgain(this, id, library.loadTranscript(id))
+    }
+
     private val fetching = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<app.marginalia.data.FetchResult?>>()
 
     /**
@@ -439,11 +446,13 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
      */
     suspend fun fetchVideo(id: String, force: Boolean = false): app.marginalia.data.FetchResult? {
         val v = library.get(id) ?: return null
-        if (!force && v.meta.published.isNotBlank() && library.hasTranscript(id)) { findAuthorSoon(id); return null }
+        val again = library.hasTranscript(id) && heardOnly(id)
+        if (!force && v.meta.published.isNotBlank() && library.hasTranscript(id) && !again) { findAuthorSoon(id); return null }
         val job = fetching.computeIfAbsent(id) {
             appScope.async(kotlinx.coroutines.Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
                     val r = youtube.fetch(id)
+                    if (again) app.marginalia.data.SongWords.lookedAgain(this@MarginaliaApp, id)
                     library.edit(id) {
                         val found = it.meta.authorFrom.isNotBlank()
                         it.copy(
@@ -464,7 +473,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
                     }
                     r.transcript?.let { library.saveTranscript(id, it) }
                     // A song with no captions and no lyrics anywhere: listen to it, when a transcript service is set up.
-                    if (r.transcript == null && app.obsi.core.data.Lyrics.looksLikeMusic(r.meta.title, r.meta.channel, r.meta.description)) listenForWords(id)
+                    // A song whose old words were only heard, with nothing better online: listen again, the better way.
+                    if (r.transcript == null && (again || app.obsi.core.data.Lyrics.looksLikeMusic(r.meta.title, r.meta.channel, r.meta.description))) listenForWords(id, force = again)
                     findAuthorSoon(id)
                     r
                 } finally { fetching.remove(id) }

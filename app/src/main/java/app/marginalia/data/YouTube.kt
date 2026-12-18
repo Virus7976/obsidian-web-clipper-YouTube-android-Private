@@ -127,7 +127,8 @@ class YouTube(private val settings: () -> AppSettings) {
                 error = null
             }
             // No lyrics anywhere: the same song uploaded again (its music video, a lyric video) often has captions.
-            if (words == null) runCatching { captionsOfSameSong(finalMeta, artist) }.getOrNull()?.let {
+            // Its own captions, when they say something, beat another video's.
+            if (words == null && (transcript == null || musicOnly(transcript))) runCatching { captionsOfSameSong(finalMeta, artist) }.getOrNull()?.let {
                 transcript = it
                 error = null
             }
