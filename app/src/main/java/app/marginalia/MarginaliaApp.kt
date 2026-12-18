@@ -198,6 +198,11 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         })
         // The next queued video waits in the player's own list, so it starts by itself, even with the app closed.
         player.upNext = { cur -> nextQueued(cur)?.let { (id, title, author) -> PlayerHost.Upcoming(id, title, author) } }
+        // Next on the widget: the one you left stays unwatched, and the queue moves on.
+        player.onSkipped = { left, started ->
+            queue.remove(left); queue.remove(started)
+            queueMoved.value = left to started
+        }
         player.onAdvanced = { ended, started ->
             markWatched(ended); autoClip(ended)
             queue.remove(ended); queue.remove(started)
