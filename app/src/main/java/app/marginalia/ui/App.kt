@@ -1,5 +1,7 @@
 package app.marginalia.ui
 
+import app.obsi.core.widget.WidgetActions
+
 import app.obsi.core.ui.WhatsNewAfterUpdate
 import app.obsi.core.ui.ObsiOnLeave
 import app.obsi.core.ui.Onboarding as ObsiOnboarding
@@ -143,6 +145,11 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                 app.openItem.value = null
                 if (at >= 0) app.pendingSeek.value = id to at
                 nav.openVideo(id)
+            }
+            // The Continue widget's Add or Search: Home opens the sheet, so go back to Home first.
+            val widgetAsk by WidgetActions.asked.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(widgetAsk) {
+                if (widgetAsk != null) while (stack.size > 1 && stack.last() != Screen.Welcome) stack.removeAt(stack.lastIndex)
             }
             CompositionLocalProvider(LocalNav provides nav) {
             // The daily reminder opens Review.
