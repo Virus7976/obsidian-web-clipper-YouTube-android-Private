@@ -111,6 +111,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.obsi.core.data.Playlist
+import app.obsi.core.data.PlaylistTree
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.VerticalAlignTop
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.TaskAlt
 import app.marginalia.data.PlaylistImport
 import app.marginalia.data.SavedVideo
 import app.marginalia.data.watchedTimes
@@ -155,6 +160,13 @@ fun HomeScreen(
     var tabRequest by remember { mutableStateOf<String?>(null) }
     var actionsFor by remember { mutableStateOf<String?>(null) }
     var actionsInPlaylist by remember { mutableStateOf(false) }
+    /** The options sheet came from the feed, so it can hide the video there. */
+    var actionsFromFeed by remember { mutableStateOf(false) }
+    val plUi = rememberPlaylistsUi()
+    /** Null when not picking videos inside the open playlist. Otherwise the videos picked. */
+    var plVideosPicked by remember { mutableStateOf<List<String>?>(null) }
+    /** Null when not picking library videos. Otherwise the videos picked. */
+    var libPicked by remember { mutableStateOf<List<String>?>(null) }
     var openPlaylist by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var feedSaving by remember { mutableStateOf<List<app.marginalia.data.VideoMeta>?>(null) }
     var filter by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = LibraryFilterSaver) { mutableStateOf(LibraryFilter()) }
@@ -199,12 +211,17 @@ fun HomeScreen(
     val showFeed = tab == "feed"
     val showQueue = tab == "queue"
     LaunchedEffect(tab, subs.size) { if (tab == "feed") app.feed.refresh() }
-    OnChanged(tab) { query = ""; page = null; feedPicked = null }
-    androidx.activity.compose.BackHandler(enabled = query.isNotEmpty() || page != null || openPlaylist != null || feedPicked != null) {
+    OnChanged(tab) { query = ""; page = null; feedPicked = null; plUi.picked = null; plVideosPicked = null; libPicked = null }
+    OnChanged(openPlaylist.orEmpty()) { plVideosPicked = null }
+    androidx.activity.compose.BackHandler(enabled = query.isNotEmpty() || page != null || openPlaylist != null || feedPicked != null || plUi.picked != null || plVideosPicked != null || libPicked != null) {
         when {
             feedPicked != null -> feedPicked = null
+            libPicked != null -> libPicked = null
+            plVideosPicked != null -> plVideosPicked = null
+            plUi.picked != null -> plUi.picked = null
             query.isNotEmpty() -> query = ""
             openPlaylist != null -> openPlaylist = null
+            page == "playlists" && plUi.up(playlists) -> Unit
             else -> page = null
         }
     }
@@ -319,7 +336,7 @@ fun HomeScreen(
                 showFeed -> feed.items.size
                 showQueue -> queue.size
                 inPlaylist -> playlists.firstOrNull { it.id == openPlaylist }?.videoIds?.size ?: 0
-                page == "playlists" -> playlists.size
+                page == "playlists" -> PlaylistTree.children(playlists, plUi.folder).size
                 page == "resume" -> resumeAll.size
                 page == "pinned" -> pinned.size
                 else -> 0
@@ -331,6 +348,7 @@ fun HomeScreen(
                         showFeed -> "Search the feed"
                         showQueue -> "Search the queue"
                         openPlaylist != null -> "Search this playlist"
+                        page == "playlists" -> "Search all playlists"
                         else -> "Search this list"
                     },
                 )
@@ -340,7 +358,7 @@ fun HomeScreen(
                 query = query,
                 subs = subs, feed = feed, busy = feedBusy, library = videos, failed = feedFailed,
                 filter = feedFilter, onFilter = { feedFilter = it },
-                onOptions = { id -> actionsInPlaylist = false; actionsMeta = feed.items.firstOrNull { it.meta.id == id }?.meta; actionsFor = id },
+                onOptions = { id -> actionsInPlaylist = false; actionsFromFeed = true; actionsMeta = feed.items.firstOrNull { it.meta.id == id }?.meta; actionsFor = id },
                 onQueue = { id -> scope.launch {
                     if (app.holdForQueue(id)) {
                         app.queue.add(id)
@@ -368,12 +386,17 @@ fun HomeScreen(
                 },
                 onRemove = { app.queue.remove(it) },
                 onMore = { actionsInPlaylist = false; actionsFor = it },
+                onShuffle = { app.queue.putFirst(queue.shuffled()) },
+                onSave = { feedSaving = queue.mapNotNull { id -> videos.firstOrNull { it.meta.id == id }?.meta } },
             )
 
             if (inPlaylist) playlistsTab(
                 playlists = playlists, videos = if (query.isBlank()) videos else videos.filter { it.matchesQuery(query) }, openId = openPlaylist,
                 onOpenPlaylist = { openPlaylist = it }, onOpenVideo = onOpen,
                 onMore = { actionsInPlaylist = true; actionsFor = it },
+                onOptions = { plUi.optionsFor = it },
+                picked = plVideosPicked?.toSet(),
+                onPick = { id -> plVideosPicked = plVideosPicked?.let { if (id in it) it - id else it + id } },
             )
             // The card above already shows this video, so it is not repeated here.
             val pinnedRow = pinned.filter { it.meta.id != resumeAll.firstOrNull()?.meta?.id }
@@ -388,28 +411,28 @@ fun HomeScreen(
                 }
             }
             if (browsing && playlists.isNotEmpty()) {
-                item("pl-label") { SectionHeader("Playlists", playlists.size, always = true) { page = "playlists" } }
+                // The top level only: a folder is one card, and opens the Playlists page inside it.
+                val top = PlaylistTree.sorted(playlists, PlaylistTree.children(playlists, ""), settings.playlistSort) { id -> app.library.get(id)?.playedAt ?: 0L }
+                item("pl-label") { SectionHeader("Playlists", PlaylistTree.lists(playlists).size, always = true) { plUi.folder = ""; page = "playlists" } }
                 item("pl-row") {
                     LazyRow(contentPadding = rowPad, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(playlists.take(12), key = { "pc" + it.id }) { p -> PlaylistCard(p, videos) { openPlaylist = p.id } }
+                        items(top.take(12), key = { "pc" + it.id }) { p ->
+                            PlaylistCard(p, videos, if (p.folder) PlaylistTree.countLabel(playlists, p.id) else null) {
+                                if (p.folder) { plUi.folder = p.id; page = "playlists" } else openPlaylist = p.id
+                            }
+                        }
                     }
                 }
             }
             if (showLibrary && !inPlaylist && page != null) {
                 val pageTitle = when (page) { "playlists" -> "Playlists"; "resume" -> "Pick up where you left off"; else -> "Pinned" }
                 val pageCount = when (page) { "playlists" -> playlists.size; "resume" -> resumeAll.size; else -> pinned.size }
-                item("page-head") { BackRow(pageTitle, { page = null }, "$pageCount") }
+                if (page != "playlists") item("page-head") { BackRow(pageTitle, { page = null }, "$pageCount") }
                 if (page == "playlists") {
-                    item("pl-new") {
-                        TextButton(onClick = { newPlaylistOpen = true }, modifier = Modifier.padding(horizontal = 10.dp)) {
-                            Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("New playlist")
-                        }
-                    }
-                    playlistsTab(
-                        playlists = playlists.filter { matchesQuery(query, it.title) }, videos = videos, openId = null,
-                        onOpenPlaylist = { openPlaylist = it }, onOpenVideo = onOpen, onMore = { actionsInPlaylist = true; actionsFor = it },
+                    playlistsPage(
+                        plUi, playlists, videos, query, settings.playlistSort,
+                        onSort = { s -> app.settings.update { it.copy(playlistSort = s) } },
+                        onOpenPlaylist = { openPlaylist = it }, onBack = { page = null },
                     )
                 } else {
                     val list = (if (page == "pinned") pinned else resumeAll).filter { it.matchesQuery(query) }
@@ -436,6 +459,7 @@ fun HomeScreen(
                         onSort = { s -> app.settings.update { it.copy(librarySort = s, librarySortReversed = s == it.librarySort && !it.librarySortReversed) } },
                         filter = filter, onFilter = { filter = it },
                         hideDone = settings.hideDone, onHideDone = { on -> app.settings.update { it.copy(hideDone = on) } },
+                        onSelect = { libPicked = emptyList() },
                     )
                 }
                 val everything = searching || filter.category != null || filter.tag != null
@@ -447,6 +471,12 @@ fun HomeScreen(
                     item("all-pinned") { Text("Everything here is pinned. Tap See all above.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 } else if (shown.isEmpty()) {
                     item("none") { Text(if (searching) "Nothing matches \"$query\"." else "Nothing matches this filter.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                } else if (libPicked != null) {
+                    val pickedSet = libPicked.orEmpty().toSet()
+                    items(shown, key = { "p" + it.meta.id }) { v ->
+                        val toggle = { libPicked = libPicked?.let { if (v.meta.id in it) it - v.meta.id else it + v.meta.id } }
+                        QueueRow(v, onClick = toggle, onLongClick = toggle, picked = v.meta.id in pickedSet)
+                    }
                 } else when (settings.libraryLayout) {
                     "grid" -> items(shown.chunked(2), key = { "g" + it.first().meta.id }) { pair -> VideoGridRow(pair, onOpen, more) }
                     "compact" -> items(shown, key = { "c" + it.meta.id }) { v -> VideoCompactRow(v, onOpen, more) }
@@ -460,10 +490,36 @@ fun HomeScreen(
             onDismiss = { newPlaylistOpen = false },
             onCreate = { name -> app.playlists.create(name); newPlaylistOpen = false },
         )
+        if (plUi.newPlaylist) NameDialog("New playlist", "For example: Watch this week", onDismiss = { plUi.newPlaylist = false }) { name ->
+            app.playlists.createIn(name, plUi.folder); plUi.newPlaylist = false
+        }
+        if (plUi.newFolder) NameDialog("New folder", "For example: Motivation", onDismiss = { plUi.newFolder = false }) { name ->
+            app.playlists.createFolder(name, plUi.folder); plUi.newFolder = false
+        }
+        plUi.optionsFor?.let { id ->
+            PlaylistOptionsSheet(
+                id, plUi, inside = id == openPlaylist || id == plUi.folder,
+                onOpen = { openPlaylist = it },
+                onPickVideos = { plVideosPicked = emptyList() },
+                onDismiss = { plUi.optionsFor = null },
+            )
+        }
+        plUi.moving?.let { ids -> MoveToFolderSheet(ids, onDismiss = { plUi.moving = null; plUi.picked = null }) }
+        if (plUi.sorting) SortIntoFoldersSheet(plUi.folder, onDismiss = { plUi.sorting = false }) { before, moved ->
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val r = snackbar.showSnackbar("Moved $moved playlist${if (moved == 1) "" else "s"} into folders", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Long)
+                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.playlists.replaceAll(before)
+            }
+        }
 
         if (searchOpen) LibrarySearchSheet(
             onDismiss = { searchOpen = false },
-            onOpenPlaylist = { id -> query = ""; page = null; tab = "library"; openPlaylist = id },
+            onOpenPlaylist = { id ->
+                query = ""; tab = "library"
+                if (playlists.firstOrNull { it.id == id }?.folder == true) { openPlaylist = null; plUi.folder = id; page = "playlists" }
+                else { page = null; openPlaylist = id }
+            },
         )
 
         if (addOpen) AddSheet(
@@ -472,7 +528,20 @@ fun HomeScreen(
             onPlaylist = { openPlaylist = it; tabRequest = "library" },
         )
 
-        actionsFor?.let { id -> VideoActionsSheet(id, inPlaylist = actionsInPlaylist, pending = actionsMeta, onDismiss = { actionsFor = null }) }
+        actionsFor?.let { id ->
+            VideoActionsSheet(
+                id, inPlaylist = actionsInPlaylist, pending = actionsMeta,
+                onHide = if (actionsFromFeed && showFeed) ({
+                    app.feed.hide(id)
+                    scope.launch {
+                        snackbar.currentSnackbarData?.dismiss()
+                        val r = snackbar.showSnackbar("Hidden from the feed", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+                        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.feed.unhide(id)
+                    }
+                }) else null,
+                onDismiss = { actionsFor = null; actionsFromFeed = false; actionsMeta = null },
+            )
+        }
 
         StatusBarScrim()
         // Picking feed videos: what to do with them sits at the top, like Android's own picking bar.
@@ -489,7 +558,83 @@ fun HomeScreen(
             onSelectAll = { feedPicked = (feedPicked.orEmpty() + feed.items.map { it.meta.id }).distinct() },
             onSave = { feedSaving = pickedMetas() },
         )
-        feedSaving?.let { m -> SavePickedSheet(m, "", onDismiss = { feedSaving = null; feedPicked = null }) }
+        feedSaving?.let { m -> SavePickedSheet(m, "", onDismiss = { feedSaving = null; feedPicked = null; plVideosPicked = null; libPicked = null }) }
+        // Picking library videos: play, queue, save to a playlist or mark done.
+        val pickedLib = libPicked
+        PickBar(
+            picking = pickedLib != null && showLibrary && page == null && openPlaylist == null, count = pickedLib?.size ?: 0,
+            onCancel = { libPicked = null },
+            onQueue = {
+                app.queue.add(*pickedLib.orEmpty().toTypedArray()); libPicked = null
+                android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onPlay = { val ids = pickedLib.orEmpty(); libPicked = null; playIds(app, ids)?.let(onOpen) },
+            modifier = Modifier.align(Alignment.TopCenter),
+            onSelectAll = { libPicked = (pickedLib.orEmpty() + videos.filter { it.playlistId.isEmpty() && (!settings.hideDone || !it.done) && filter.matches(it) && it.matchesQuery(query) }.map { it.meta.id }).distinct() },
+            onSave = { feedSaving = pickedLib.orEmpty().mapNotNull { id -> app.library.get(id)?.meta } },
+            short = true,
+            actions = {
+                IconButton(onClick = { pickedLib.orEmpty().forEach { app.setDone(it, true) }; libPicked = null }) { Icon(Icons.Rounded.TaskAlt, "Mark as done") }
+            },
+        )
+        // Picking playlists and folders: move them, or play what is in them.
+        val pickedPl = plUi.picked
+        PickBar(
+            picking = pickedPl != null && showLibrary && page == "playlists" && openPlaylist == null, count = pickedPl?.size ?: 0,
+            onCancel = { plUi.picked = null },
+            onQueue = {
+                val ids = pickedPl.orEmpty().flatMap { PlaylistTree.videoIds(playlists, it) }.distinct()
+                app.queue.add(*ids.filter { app.library.get(it) != null }.toTypedArray()); plUi.picked = null
+                android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onPlay = {
+                val ids = pickedPl.orEmpty().flatMap { PlaylistTree.videoIds(playlists, it) }.distinct()
+                plUi.picked = null; playIds(app, ids)?.let(onOpen)
+            },
+            modifier = Modifier.align(Alignment.TopCenter),
+            onSelectAll = { plUi.picked = (pickedPl.orEmpty() + PlaylistTree.children(playlists, plUi.folder).map { it.id }).distinct() },
+            short = true,
+            actions = {
+                IconButton(onClick = { plUi.moving = pickedPl }) { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, "Move to a folder") }
+            },
+        )
+        // Picking videos inside a playlist: remove them, put them first, or add them elsewhere.
+        val pickedV = plVideosPicked
+        val openP = playlists.firstOrNull { it.id == openPlaylist }
+        PickBar(
+            picking = pickedV != null && openP != null && showLibrary, count = pickedV?.size ?: 0,
+            onCancel = { plVideosPicked = null },
+            onQueue = {
+                app.queue.add(*pickedV.orEmpty().toTypedArray()); plVideosPicked = null
+                android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onPlay = { val ids = pickedV.orEmpty(); plVideosPicked = null; playIds(app, ids)?.let(onOpen) },
+            modifier = Modifier.align(Alignment.TopCenter),
+            onSelectAll = { openP?.let { p -> plVideosPicked = (pickedV.orEmpty() + p.videoIds).distinct() } },
+            onSave = { feedSaving = pickedV.orEmpty().mapNotNull { id -> app.library.get(id)?.meta } },
+            short = true,
+            actions = {
+                if (openP != null) {
+                    IconButton(onClick = {
+                        app.playlists.setVideos(openP.id, pickedV.orEmpty().filter { it in openP.videoIds } + openP.videoIds.filter { it !in pickedV.orEmpty() })
+                        if (openP.sort.isNotEmpty()) app.playlists.setSort(openP.id, "")
+                        plVideosPicked = null
+                    }) { Icon(Icons.Rounded.VerticalAlignTop, "Move to the top") }
+                    IconButton(onClick = {
+                        val gone = pickedV.orEmpty()
+                        val was = openP.videoIds
+                        app.playlists.setVideos(openP.id, was - gone.toSet())
+                        plVideosPicked = null
+                        scope.launch {
+                            snackbar.currentSnackbarData?.dismiss()
+                            val r = snackbar.showSnackbar("Removed ${gone.size} from ${openP.title}", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+                            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.playlists.setVideos(openP.id, was)
+                            else tidyRemoved(app, openP.id, gone)
+                        }
+                    }) { Icon(Icons.Rounded.RemoveCircleOutline, "Remove from this playlist") }
+                }
+            },
+        )
         // The mini player rests on the tab bar, like Apple Music: what plays, then where you can go.
         val tabbed = visibleTabs.size > 1
         HomeDock(
@@ -500,7 +645,7 @@ fun HomeScreen(
                 BottomTabs(visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queueShown(queue, videos), dueCount) { id ->
                     if (id == "review") nav.openReview()
                     else if (tab != id) tab = id
-                    else if (openPlaylist != null || page != null) { openPlaylist = null; page = null }
+                    else if (openPlaylist != null || page != null) { openPlaylist = null; page = null; plUi.folder = "" }
                     else scope.launch { listState.animateScrollToItem(0) }
                 }
             }) else null,
@@ -671,12 +816,12 @@ private fun EmptyShelf() {
 }
 
 @Composable
-private fun PlaylistCard(p: Playlist, videos: List<SavedVideo>, onClick: () -> Unit) {
+private fun PlaylistCard(p: Playlist, videos: List<SavedVideo>, folderLabel: String? = null, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Column(Modifier.width(168.dp).springPress(source).clickable(source, null, onClick = onClick)) {
         PlaylistThumb(p, videos, Modifier.fillMaxWidth())
         Text(p.title, Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-        Text(if (p.videoIds.isEmpty()) "Empty" else videoCount(p.videoIds.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(folderLabel ?: if (p.videoIds.isEmpty()) "Empty" else videoCount(p.videoIds.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

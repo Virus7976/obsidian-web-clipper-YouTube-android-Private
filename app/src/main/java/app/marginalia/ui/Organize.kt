@@ -57,6 +57,11 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import app.obsi.core.ui.DrawerMenu
@@ -133,6 +138,8 @@ fun LibraryControls(
     onFilter: (LibraryFilter) -> Unit,
     hideDone: Boolean,
     onHideDone: (Boolean) -> Unit,
+    /** Starts picking several videos. */
+    onSelect: (() -> Unit)? = null,
 ) {
     val categories = videos.map { it.category }.filter { it.isNotBlank() }.groupingBy { it.lowercase() }.eachCount()
     val names = videos.map { it.category }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.sortedByDescending { categories[it.lowercase()] ?: 0 }
@@ -157,6 +164,9 @@ fun LibraryControls(
                     }
                 }
             }
+        }
+        if (onSelect != null && videos.size > 1) item("select") {
+            FilterChip(selected = false, onClick = onSelect, label = { Text("Select") })
         }
         // Only worth a chip once something is done.
         if (videos.any { it.done }) item("done") {
@@ -190,7 +200,7 @@ fun LibraryControls(
  * [pending] is a video that is not in the library yet, for example one from the feed. The sheet can
  * show it and act on it. It joins the library only when you choose something that needs it.
  */
-fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: VideoMeta? = null, onDismiss: () -> Unit) {
+fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: VideoMeta? = null, onHide: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val app = LocalApp.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val videos by app.library.videos.collectAsState()
@@ -285,7 +295,7 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
             if (inLib) GroupCard {
                 FieldBlock("Add to a playlist") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        playlists.forEach { p ->
+                        PlaylistTree.lists(playlists).forEach { p ->
                             val inIt = videoId in p.videoIds
                             FilterChip(
                                 selected = inIt,
@@ -308,6 +318,10 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
             GroupCard {
                 ListRow(Icons.Rounded.CheckCircle, if (v.done) "Mark as not done" else "Mark as done", if (v.done) scheme.primary else scheme.onSurface) {
                     act { app.toggleDone(videoId); onDismiss() }
+                }
+                if (onHide != null) {
+                    RowDivider()
+                    ListRow(Icons.Rounded.VisibilityOff, "Hide from feed") { onHide(); onDismiss() }
                 }
                 if (v.highlights.any { it.text.isNotBlank() } && HighlightContext.allowed(ctx)) {
                     RowDivider()
@@ -519,6 +533,10 @@ fun LazyListScope.playlistsTab(
     onOpenPlaylist: (String?) -> Unit,
     onOpenVideo: (String) -> Unit,
     onMore: (String) -> Unit,
+    onOptions: (String) -> Unit = {},
+    /** Null when not picking videos. Otherwise the videos picked. */
+    picked: Set<String>? = null,
+    onPick: (String) -> Unit = {},
 ) {
     val open = playlists.firstOrNull { it.id == openId }
     if (open == null) {
@@ -533,9 +551,16 @@ fun LazyListScope.playlistsTab(
         items(playlists, key = { "pl" + it.id }) { p -> PlaylistRow(p, videos) { onOpenPlaylist(p.id) } }
         return
     }
-    item("pl-head") { PlaylistHeader(open, onBack = { onOpenPlaylist(null) }) }
-    val inList = open.videoIds.mapNotNull { id -> videos.firstOrNull { it.meta.id == id } }
-    items(inList, key = { "plv" + it.meta.id }) { v -> QueueRow(v, onClick = { onOpenVideo(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, trailing = { MoreButton { onMore(v.meta.id) } }) }
+    item("pl-head") { PlaylistHeader(open, onBack = { onOpenPlaylist(null) }, onOptions = { onOptions(open.id) }) }
+    val inList = playlistVideos(open, videos)
+    items(inList, key = { "plv" + it.meta.id }) { v ->
+        QueueRow(
+            v, onClick = { if (picked != null) onPick(v.meta.id) else onOpenVideo(v.meta.id) },
+            onLongClick = { if (picked != null) onPick(v.meta.id) else onMore(v.meta.id) },
+            trailing = { if (picked == null) MoreButton { onMore(v.meta.id) } },
+            picked = picked?.let { v.meta.id in it },
+        )
+    }
 }
 
 @Composable
@@ -555,7 +580,16 @@ private fun PlaylistRow(p: Playlist, videos: List<SavedVideo>, onClick: () -> Un
 /** The first video's picture, even when that video is not in the library. An empty playlist gets a plain tile. */
 @Composable
 fun PlaylistThumb(p: Playlist, videos: List<SavedVideo>, modifier: Modifier = Modifier) {
-    val thumb = p.videoIds.firstNotNullOfOrNull { id -> videos.firstOrNull { it.meta.id == id } }?.meta?.thumb
+    if (p.folder) {
+        androidx.compose.foundation.layout.Box(
+            modifier.androidxAspect().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Folder, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer) }
+        return
+    }
+    val chosen = p.cover.takeIf { it.isNotEmpty() && it in p.videoIds }
+    val thumb = chosen?.let { id -> videos.firstOrNull { it.meta.id == id }?.meta?.thumb ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg" }
+        ?: p.videoIds.firstNotNullOfOrNull { id -> videos.firstOrNull { it.meta.id == id } }?.meta?.thumb
         ?: p.videoIds.firstOrNull()?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
     val shape = RoundedCornerShape(16.dp)
     if (thumb != null) AsyncImage(
@@ -572,7 +606,7 @@ fun PlaylistThumb(p: Playlist, videos: List<SavedVideo>, modifier: Modifier = Mo
 internal fun Modifier.androidxAspect(): Modifier = this.aspectRatio(16 / 9f)
 
 @Composable
-private fun PlaylistHeader(p: Playlist, onBack: () -> Unit) {
+private fun PlaylistHeader(p: Playlist, onBack: () -> Unit, onOptions: () -> Unit) {
     val app = LocalApp.current
     val scope = rememberCoroutineScope()
     val videos by app.library.videos.collectAsState()
@@ -580,8 +614,13 @@ private fun PlaylistHeader(p: Playlist, onBack: () -> Unit) {
     val nav = LocalNav.current
     // Only whether any of these is saving, so the header does not redraw at every percent.
     val busy by remember(p.videoIds) { app.audio.progress.map { m -> p.videoIds.any { it in m } }.distinctUntilChanged() }.collectAsState(false)
-    var confirm by remember { mutableStateOf(false) }
-    BackRow(p.title, onBack, videoCount(p.videoIds.size))
+    val all by app.playlists.all.collectAsState()
+    val where = PlaylistTree.where(all, p.id)
+    SheetHeader(
+        p.title, listOf(videoCount(p.videoIds.size), where).filter { it.isNotEmpty() }.joinToString(" · "),
+        onBack = onBack, modifier = Modifier.padding(end = 4.dp),
+        trailing = { IconButton(onClick = onOptions) { Icon(Icons.Rounded.MoreVert, "Playlist options") } },
+    )
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { app.playlists.setRemoveWhenWatched(p.id, !p.removeWhenWatched) }.padding(vertical = 4.dp),
@@ -613,40 +652,16 @@ private fun PlaylistHeader(p: Playlist, onBack: () -> Unit) {
                 Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                 Text(if (busy) "Saving…" else "Save audio")
             }
-            TextButton(onClick = { confirm = true }) { Text("Delete playlist") }
         }
-    }
-    if (confirm) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("Delete this playlist?") },
-            text = { Text("Videos you started, finished, marked or keep in another playlist stay in your library. The rest are removed.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirm = false
-                    val others = app.playlists.all.value.filter { it.id != p.id }.flatMapTo(HashSet()) { it.videoIds }
-                    val queued = app.queue.ids.value.toSet()
-                    p.videoIds.forEach { id ->
-                        val v = app.library.get(id) ?: return@forEach
-                        when (whenPlaylistGoes(v, p.id, id in others, id in queued)) {
-                            PlaylistGone.Keep -> Unit
-                            PlaylistGone.ToLibrary -> app.library.edit(id) { it.copy(playlistId = "") }
-                            PlaylistGone.ToQueue -> app.library.edit(id) { it.copy(playlistId = SavedVideo.QUEUE_ONLY) }
-                            PlaylistGone.Remove -> app.removeVideo(id)
-                        }
-                    }
-                    app.playlists.remove(p.id)
-                    onBack()
-                }) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep") } },
-        )
     }
 }
 
 // ---------- queue tab ----------
 
-fun LazyListScope.queueTab(queue: List<String>, videos: List<SavedVideo>, nowId: String?, onOpenVideo: (String) -> Unit, onClear: () -> Unit, onRemove: (String) -> Unit, onMore: (String) -> Unit) {
+fun LazyListScope.queueTab(
+    queue: List<String>, videos: List<SavedVideo>, nowId: String?, onOpenVideo: (String) -> Unit, onClear: () -> Unit, onRemove: (String) -> Unit, onMore: (String) -> Unit,
+    onShuffle: () -> Unit = {}, onSave: () -> Unit = {}
+) {
     val now = nowId?.let { id -> videos.firstOrNull { it.meta.id == id } }
     if (now != null) {
         item("q-now") { Text("Playing now", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall) }
@@ -658,7 +673,17 @@ fun LazyListScope.queueTab(queue: List<String>, videos: List<SavedVideo>, nowId:
     item("q-label") {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Up next", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            if (rows.isNotEmpty()) TextButton(onClick = onClear) { Text("Clear") }
+            if (rows.isNotEmpty()) {
+                TextButton(onClick = onClear) { Text("Clear") }
+                androidx.compose.foundation.layout.Box {
+                    var menu by remember { mutableStateOf(false) }
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Queue options", tint = MaterialTheme.colorScheme.outline) }
+                    DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        if (rows.size > 1) MenuItem(text = { Text("Shuffle") }, leadingIcon = { Icon(Icons.Rounded.Shuffle, null) }, onClick = { menu = false; onShuffle() })
+                        MenuItem(text = { Text("Save as playlist") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) }, onClick = { menu = false; onSave() })
+                    }
+                }
+            }
         }
     }
     if (rows.isEmpty()) {
@@ -677,7 +702,7 @@ fun LazyListScope.queueTab(queue: List<String>, videos: List<SavedVideo>, nowId:
 }
 
 @Composable
-fun QueueRow(v: SavedVideo, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
+fun QueueRow(v: SavedVideo, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}, picked: Boolean? = null) {
     val app = LocalApp.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
@@ -694,6 +719,11 @@ fun QueueRow(v: SavedVideo, onClick: () -> Unit, onLongClick: (() -> Unit)? = nu
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
             Text(v.meta.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OfflineBadge(v.meta.id)
+        }
+        when (picked) {
+            true -> Icon(Icons.Rounded.CheckCircle, "Picked", Modifier.padding(12.dp), tint = MaterialTheme.colorScheme.primary)
+            false -> Icon(Icons.Rounded.RadioButtonUnchecked, null, Modifier.padding(12.dp), tint = MaterialTheme.colorScheme.outline)
+            null -> {}
         }
         trailing()
     }
