@@ -170,6 +170,7 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                 val id = movieAsk ?: return@LaunchedEffect
                 ObsiMovies.openRequest.value = null
                 if (id == ObsiMovies.NEW) startingMovie = true
+                else if (id == ObsiMovies.FOLLOW) { val m = MovieMarker.follow(app); if (m != null) pushMovie(m.id) else startingMovie = true }
                 else if (ObsiMovies.store(app).get(id) != null) pushMovie(id)
             }
             if (startingMovie) MovieStartSheet(onDismiss = { startingMovie = false }, onStarted = { id -> startingMovie = false; pushMovie(id) })
