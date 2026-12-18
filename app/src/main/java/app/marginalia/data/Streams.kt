@@ -141,7 +141,8 @@ class StreamFinder(
     /** Called when a source really plays, so the next open of this video can skip the lookup. */
     fun remember(id: String, s: Streams) {
         if (s.via == "saved") return
-        synchronized(recent) { recent[id] = System.currentTimeMillis() to s }
+        // The same links again keep the time they were found. Stamping them anew made dead links look fresh.
+        synchronized(recent) { recent[id] = (recent[id]?.takeIf { it.second == s }?.first ?: System.currentTimeMillis()) to s }
     }
 
     /**
