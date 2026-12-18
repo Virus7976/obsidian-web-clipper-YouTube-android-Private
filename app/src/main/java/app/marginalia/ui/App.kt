@@ -1,5 +1,8 @@
 package app.marginalia.ui
 
+import app.obsi.core.movie.Movies as ObsiMovies
+import app.obsi.core.movie.MovieMarker
+import androidx.compose.material.icons.rounded.Movie
 import app.obsi.core.widget.WidgetActions
 
 import app.obsi.core.ui.WhatsNewAfterUpdate
@@ -54,6 +57,10 @@ class Nav(
     val openReview: () -> Unit = {},
     val openHighlights: () -> Unit = {},
     val openStats: () -> Unit = {},
+    /** Movies you marked quotes in, and the sheet that starts one. */
+    val openMovies: () -> Unit = {},
+    val openMovie: (String) -> Unit = {},
+    val startMovie: () -> Unit = {},
 )
 
 val LocalNav = staticCompositionLocalOf<Nav> { error("Nav not provided") }
@@ -70,6 +77,9 @@ sealed interface Screen {
     data object Highlights : Screen
     data object Stats : Screen
     data class Template(val id: String) : Screen
+    data object Movies : Screen
+    data class Movie(val id: String) : Screen
+    data object MovieSettings : Screen
 }
 
 @Composable
@@ -100,6 +110,11 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                 val top = stack.last()
                 if (!(top is Screen.Channel && top.url == url)) stack.add(Screen.Channel(url))
             }
+            var startingMovie by remember { androidx.compose.runtime.mutableStateOf(false) }
+            fun pushMovie(id: String) {
+                val top = stack.last()
+                if (top is Screen.Movie) { if (top.id != id) stack[stack.lastIndex] = Screen.Movie(id) } else stack.add(Screen.Movie(id))
+            }
             val nav = remember {
                 Nav(
                     openVideo = { id ->
@@ -116,6 +131,9 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                     openReview = { if (stack.last() != Screen.Review) stack.add(Screen.Review) },
                     openHighlights = { if (stack.last() != Screen.Highlights) stack.add(Screen.Highlights) },
                     openStats = { if (stack.last() != Screen.Stats) stack.add(Screen.Stats) },
+                    openMovies = { if (stack.last() != Screen.Movies) stack.add(Screen.Movies) },
+                    startMovie = { startingMovie = true },
+                    openMovie = { pushMovie(it) },
                     openChannelOfVideo = { id ->
                         scope.launch {
                             val url = runCatching { ChannelSource.channelOfVideo(app.youtube, id) }.getOrNull()
@@ -146,6 +164,15 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                 if (at >= 0) app.pendingSeek.value = id to at
                 nav.openVideo(id)
             }
+            // The movie notification or the Mark quote tile asked for a movie, or for the start sheet.
+            val movieAsk by ObsiMovies.openRequest.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(movieAsk) {
+                val id = movieAsk ?: return@LaunchedEffect
+                ObsiMovies.openRequest.value = null
+                if (id == ObsiMovies.NEW) startingMovie = true
+                else if (ObsiMovies.store(app).get(id) != null) pushMovie(id)
+            }
+            if (startingMovie) MovieStartSheet(onDismiss = { startingMovie = false }, onStarted = { id -> startingMovie = false; pushMovie(id) })
             // The Continue widget's Add or Search: Home opens the sheet, so go back to Home first.
             val widgetAsk by WidgetActions.asked.collectAsState()
             androidx.compose.runtime.LaunchedEffect(widgetAsk) {
@@ -262,7 +289,14 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                         Screen.Settings -> SettingsScreen(
                             onBack = { pop() },
                             onEditTemplate = { stack.add(Screen.Template(it)) },
+                            appPages = listOf(
+                                SettingsEntry("movies", "Movie quotes", "Mark quote button, subtitles", androidx.compose.material.icons.Icons.Rounded.Movie),
+                            ),
+                            onAppPage = { if (it == "movies") stack.add(Screen.MovieSettings) },
                         )
+                        Screen.Movies -> MoviesScreen(onBack = { pop() }, onOpen = { pushMovie(it) }, onStart = { startingMovie = true })
+                        is Screen.Movie -> MovieScreen(screen.id, onBack = { if (stack.last() == screen) pop() })
+                        Screen.MovieSettings -> MovieSettingsPage(onBack = { pop() })
                         is Screen.Template -> TemplateEditorScreen(screen.id, onBack = { pop() })
                         Screen.Review -> ReviewScreen(onBack = { pop() })
                         Screen.Highlights -> HighlightsScreen(onBack = { pop() })
@@ -290,4 +324,7 @@ private fun depth(s: Screen) = when (s) {
     Screen.Highlights -> 1
     Screen.Stats -> 1
     is Screen.Template -> 2
+    Screen.Movies -> 1
+    is Screen.Movie -> 2
+    Screen.MovieSettings -> 2
 }

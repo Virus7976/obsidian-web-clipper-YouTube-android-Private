@@ -1,5 +1,8 @@
 package app.marginalia.ui
 
+import app.obsi.core.movie.Movies as ObsiMovies
+import app.obsi.core.movie.MovieMarker
+import androidx.compose.material.icons.rounded.Movie
 import app.obsi.core.widget.WidgetActions
 
 import app.obsi.core.ui.rememberOtherHits
@@ -138,6 +141,7 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val settings by app.settings.state.collectAsState()
     val videos by app.library.videos.collectAsState()
+    val movieList by ObsiMovies.store(ctx).movies.collectAsState()
     // Only which video plays. The position changes five times a second and must not redraw this list.
     val nowId by remember { app.player.state.map { it.videoId }.distinctUntilChanged() }.collectAsState(app.player.state.value.videoId)
 
@@ -325,6 +329,36 @@ fun HomeScreen(
                         if (dueCount > 0) androidx.compose.material3.FilledTonalButton(
                             onClick = nav.openReview, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
                         ) { Text("Review $dueCount") }
+                    }
+                }
+            }
+
+            // Movies show only once you marked quotes in one: nothing here until then.
+            if (browsing && movieList.isNotEmpty()) item("movies") {
+                val watching = movieList.firstOrNull { it.active }
+                val toFinish = movieList.sumOf { it.open.size }
+                androidx.compose.material3.Surface(
+                    onClick = { if (watching != null) nav.openMovie(watching.id) else nav.openMovies() }, shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 4.dp),
+                ) {
+                    Row(Modifier.padding(start = 18.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Movie, null, tint = MaterialTheme.colorScheme.tertiary)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(watching?.label ?: "Movies", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(
+                                when {
+                                    watching != null -> "Watching now"
+                                    toFinish > 0 -> if (toFinish == 1) "1 mark to finish" else "$toFinish marks to finish"
+                                    else -> movieList.sumOf { it.quotes.size }.let { if (it == 1) "1 quote" else "$it quotes" }
+                                },
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (watching != null) androidx.compose.material3.FilledTonalButton(
+                            onClick = { MovieMarker.mark(ctx)?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_SHORT).show() } },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+                        ) { Text("Mark quote") }
                     }
                 }
             }

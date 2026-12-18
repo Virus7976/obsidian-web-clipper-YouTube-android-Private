@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Movie quotes: the last 30 seconds of sound, only while you watch on a TV with "listen" picked. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:name=".MarginaliaApp"
@@ -146,6 +150,31 @@
             </intent-filter>
         </service>
         <receiver android:name="app.obsi.core.update.InstallReceiver" android:exported="false" />
+        <!-- Movie quotes (from obsi-core). -->
+        <service
+            android:name="app.obsi.core.movie.MediaWatch"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <service
+            android:name="app.obsi.core.movie.MovieListenService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+        <service
+            android:name="app.obsi.core.movie.MarkTile"
+            android:exported="true"
+            android:icon="@drawable/obsi_ic_quote"
+            android:label="Mark quote"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <receiver android:name="app.obsi.core.movie.MovieActions" android:exported="false" />
         <receiver android:name=".ReviewReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

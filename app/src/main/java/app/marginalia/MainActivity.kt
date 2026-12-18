@@ -11,6 +11,7 @@ import app.obsi.core.link.*
 import app.obsi.core.share.*
 
 import android.content.Intent
+import app.obsi.core.movie.Movies as ObsiMovies
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -38,6 +39,7 @@ class MainActivity : ComponentActivity() {
         if (routedAway) { finish(); return }
         openFrom(intent)
         WidgetActions.take(intent)
+        intent?.getStringExtra(ObsiMovies.EXTRA_MOVIE)?.let { ObsiMovies.openRequest.value = it; intent.removeExtra(ObsiMovies.EXTRA_MOVIE) }
         if (intent?.getBooleanExtra(ReviewReminder.EXTRA_REVIEW, false) == true) app.openReview.value = true
         if (intent?.getBooleanExtra(EXTRA_NOW_PLAYING, false) == true) app.openNowPlaying.value = true
         intent?.getStringExtra(SaveAsk.EXTRA_SAVE)?.let { app.askSave.value = it }
@@ -75,6 +77,7 @@ class MainActivity : ComponentActivity() {
         linkFrom(intent)?.let { incoming = it }
         openFrom(intent)
         WidgetActions.take(intent)
+        intent?.getStringExtra(ObsiMovies.EXTRA_MOVIE)?.let { ObsiMovies.openRequest.value = it; intent.removeExtra(ObsiMovies.EXTRA_MOVIE) }
     }
 
     companion object {

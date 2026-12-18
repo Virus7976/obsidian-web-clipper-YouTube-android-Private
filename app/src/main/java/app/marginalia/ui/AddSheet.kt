@@ -1,5 +1,6 @@
 package app.marginalia.ui
 
+import androidx.compose.material.icons.rounded.Movie
 import app.obsi.core.data.HttpWords
 import app.obsi.core.*
 import app.obsi.core.data.*
@@ -181,6 +182,15 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
                     Text("Paste and go")
                 }
                 if (input.isNotBlank() && !busy) Button(onClick = { go(input) }, shapes = ButtonDefaults.shapes()) { Text("Go") }
+            }
+            // Movies are not on YouTube: a quiet way in, only while nothing is typed.
+            if (input.isBlank() && !busy) {
+                val nav = LocalNav.current
+                androidx.compose.material3.TextButton(onClick = { onDismiss(); nav.startMovie() }) {
+                    Icon(androidx.compose.material.icons.Icons.Rounded.Movie, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Mark quotes in a movie")
+                }
             }
             if (busy) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LoadingIndicator() }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
