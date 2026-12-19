@@ -47,3 +47,23 @@
 - Under each quote: "— The Simpsons · 1:23". Tap it to open the original video at that second, or the Wikiquote page. A guess reads "Maybe: …" and is never written into your notes.
 - Your notes become a web: the highlight's context in its note says "Source: [[The Simpsons]]" with a link to the original video, and each source gets its own note in Obsi/Sources, listing every quote from it in every Obsi app with a link back to each highlight.
 - Search finds a highlight by who said it: type "simpsons" to find a Simpsons line.
+- Movie words: scrolling away now stops the page following the movie, and a "Back to now" button appears while the line being said is out of sight.
+- Movie words: leave the page alone near the line being said for a few seconds and it follows the movie again by itself.
+- Movie words: the top bar no longer overlaps. The film's name gets its own room (up to two lines), with the time and quote count under it.
+- Movie words: the "Marks" pill that did the same as Back is gone. The bar has Text (size and font, the same settings as the reader) and Line up.
+- Movie words: song lyrics (♪ lines) sit on their own lines in quiet italics with a note in front, and never run into what people say.
+- Movie words: tap a line to save it, copy it, share it as a card, or say "This line is on screen now" to line the words up.
+- Movie words: tap a saved quote to open its note bar, like in a video: note, tags, colour, style, and delete with Undo.
+- Movie words: swipe or hold to pick words, with the same menu as the reader (Highlight, Note, Copy, Share, Look up, Translate).
+- Movie words: opens on the line being said now, not at the start of the film.
+- Movie words: a row says what stops it following the movie (Notification access off, the player app closed, words not lined up) and fixes it in one tap.
+- Movie words: the screen stays on only while the movie plays, and follows the reader's "Keep screen on" setting.
+- Movie words: what is open (a line, a quote's note, line-up, text settings) is kept when the phone turns.
+- Saved lines from a song are kept as the words, without the ♪ marks.
+- Film page while watching: the line being said shows right under Mark quote, with one line before and after. Tap it to follow the words at now.
+- Film page while watching: the same one-tap fix row shows when Notification access is off or the player app is closed.
+- A few minutes of a film is no longer logged as a watch or a rewatch. It counts once most of it played (80%, or you reached the end and saw a good part). Time paused does not count.
+- End movie after a few minutes asks: "Not finished" (keeps quotes and place, not in your history) or "Log as watched".
+- A film you stopped part way shows "Watched 5 min of 2 h 7 min · Not finished" with Continue. Hold it to log it as watched or forget it.
+- History: tap or hold any watch to change its day, Rewatch, stars, Liked or review, or to delete it (with Undo).
+- Film page: "Log a watch" is no longer cut off; the last day sits under it.
