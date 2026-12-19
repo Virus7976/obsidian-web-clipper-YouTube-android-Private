@@ -229,6 +229,7 @@ fun VideoActionsSheet(
     fun queueAct(block: () -> Unit) { if (inLib) block() else scope.launch { if (app.holdForQueue(videoId)) block() else unreachable() } }
     val nav = LocalNav.current
     var step by remember(videoId) { mutableStateOf<String?>(null) }
+    var queueChoice by remember(videoId) { mutableStateOf(false) }
 
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
     // A deeper step slides in inside this sheet, and gets the whole height.
@@ -260,15 +261,17 @@ fun VideoActionsSheet(
                     queueAct {
                         // Nothing playing: "next" is now. Otherwise it goes first in the queue.
                         if (app.player.state.value.videoId == null) { app.queue.remove(videoId); nav.openVideo(videoId) }
-                        else {
-                            app.queue.playNext(videoId)
-                            android.widget.Toast.makeText(ctx, "Plays next", android.widget.Toast.LENGTH_SHORT).show()
-                        }
+                        // The bar under the screen says so, and offers Add to end and Undo.
+                        else app.queue.playNext(listOf(videoId), tell = true)
                         onDismiss()
                     }
                 }
-                ActionTile(Icons.Rounded.QueueMusic, if (inQueue) "In queue" else "Queue", inQueue, Modifier.weight(1f)) {
-                    queueAct { if (inQueue) app.queue.remove(videoId) else app.queue.add(videoId) }
+                // A tap adds at the place set in Settings › Queue; holding asks where.
+                ActionTile(
+                    Icons.Rounded.QueueMusic, if (inQueue) "In queue" else "Queue", inQueue, Modifier.weight(1f),
+                    onLongClick = { queueChoice = true },
+                ) {
+                    queueAct { if (inQueue) app.queue.remove(videoId) else { app.queue.add(videoId); onDismiss() } }
                 }
                 val later = playlists.firstOrNull { it.id == WATCH_LATER }?.videoIds?.contains(videoId) == true
                 ActionTile(if (later) Icons.Rounded.CheckCircle else Icons.Rounded.WatchLater, if (later) "On the list" else "Watch later", later, Modifier.weight(1f)) {
@@ -301,6 +304,10 @@ fun VideoActionsSheet(
                     }
                 }
             }
+            if (queueChoice) QueueChoiceSheet(
+                onPick = { at -> queueAct { app.queue.put(listOf(videoId), at); onDismiss() } },
+                onDismiss = { queueChoice = false },
+            )
             if (isSaved) Text(
                 "Audio is on this phone, ${"%.0f".format(app.audio.sizeMb(videoId))} MB. Tap Offline to remove it.",
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
@@ -322,12 +329,13 @@ fun VideoActionsSheet(
                 ListRow(Icons.Rounded.Add, "Add to library") { act { } }
             }
 
-            // In the queue: move it without dragging.
+            // In the queue: move it without dragging, or take it out.
             val qAt = queue.indexOf(videoId)
-            if (qAt >= 0 && queue.size > 1) GroupCard {
+            if (qAt >= 0) GroupCard {
+                if (qAt > 0) ListRow(Icons.Rounded.VerticalAlignTop, "Play next") { app.queue.playNext(videoId) }
                 if (qAt > 0) ListRow(Icons.Rounded.ArrowUpward, "Move up") { app.queue.moveUp(videoId) }
-                if (qAt > 0) ListRow(Icons.Rounded.VerticalAlignTop, "Move to the top") { app.queue.playNext(videoId) }
-                if (qAt < queue.size - 1) ListRow(Icons.Rounded.ArrowDownward, "Move to the end") { app.queue.moveToEnd(videoId) }
+                if (qAt < queue.size - 1) ListRow(Icons.Rounded.ArrowDownward, "Move to end") { app.queue.moveToEnd(videoId) }
+                ListRow(Icons.Rounded.Close, "Remove from queue") { app.queue.remove(videoId); onDismiss() }
             }
 
             if (onSelect != null) GroupCard {
@@ -513,20 +521,32 @@ private fun ActionTile(
     active: Boolean,
     modifier: Modifier = Modifier,
     busy: Float? = null,
+    /** Holding the tile, for a second choice. */
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     androidx.compose.material3.Surface(
-        onClick = {
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
-            onClick()
-        },
         modifier = modifier,
         shape = RoundedCornerShape(22.dp),
         color = if (active) scheme.primaryContainer else scheme.surfaceContainerHigh,
     ) {
-        Column(Modifier.padding(vertical = 14.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            Modifier.fillMaxWidth()
+                .combinedClickable(
+                    role = androidx.compose.ui.semantics.Role.Button,
+                    onLongClickLabel = if (onLongClick != null) "Choose where" else null,
+                    onLongClick = onLongClick?.let { hold ->
+                        { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); hold() }
+                    },
+                    onClick = {
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
+                        onClick()
+                    },
+                )
+                .padding(vertical = 14.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val tint = if (active) scheme.onPrimaryContainer else scheme.onSurface
             if (busy != null) {
                 if (busy >= 0f) androidx.compose.material3.CircularProgressIndicator(progress = { busy }, modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
@@ -658,7 +678,6 @@ private fun PlaylistHeader(p: Playlist, onBack: () -> Unit, onOptions: () -> Uni
             }
             FilledTonalButton(onClick = {
                 app.queue.add(*p.videoIds.filter { app.library.get(it) != null }.toTypedArray())
-                android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
             }, shapes = ButtonDefaults.shapes()) {
                 Icon(Icons.Rounded.QueueMusic, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add to queue")
             }

@@ -256,12 +256,12 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         player.upNext = { cur -> nextQueued(cur)?.let { (id, title, author) -> PlayerHost.Upcoming(id, title, author) } }
         // Next on the widget: the one you left stays unwatched, and the queue moves on.
         player.onSkipped = { left, started ->
-            queue.remove(left); queue.remove(started)
+            queue.remove(left); queue.started(started)
             queueMoved.value = left to started
         }
         player.onAdvanced = { ended, started ->
             markWatched(ended); autoClip(ended)
-            queue.remove(ended); queue.remove(started)
+            queue.remove(ended); queue.started(started)
             queueMoved.value = ended to started
         }
         appScope.launch(kotlinx.coroutines.Dispatchers.Main) { queue.ids.collect { player.queueChanged(); dropUnusedQueued(it) } }
@@ -624,9 +624,10 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         metas.forEach { playlists.addVideo(pid, it.id) }
     }
 
-    fun queueAll(metas: List<app.marginalia.data.VideoMeta>) {
+    /** Puts these videos in the queue at [at]: the place set in Settings › Queue unless given. The screen offers the other place. */
+    fun queueAll(metas: List<app.marginalia.data.VideoMeta>, at: QueueAt = queue.defaultAt) {
         holdForQueue(metas)
-        queue.add(*metas.map { it.id }.toTypedArray())
+        queue.put(metas.map { it.id }, at)
     }
 
     /** The first queued video after [current] that is still in the library: id, title, channel. */

@@ -211,6 +211,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     // "Marked as done" with Undo, from the quick button, the menu or the video sheet.
     DoneUndoHost(snackbar)
+    QueueAddedHost(app.queue, snackbar)
 
     // Read from the phone off the main thread: a long transcript is a big file.
     // Back from a channel or another page: the words are there at once, with no loading flash.
@@ -292,7 +293,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         if (moved?.first == videoId && app.player.state.value.videoId == moved.second) return@LaunchedEffect
         app.player.load(videoId, video.meta.title, video.meta.author, start)
         // A video you start from the queue comes off it, so the queue goes on to the next one.
-        app.queue.remove(videoId)
+        app.queue.started(videoId)
     }
 
     // The transcript on the phone first, then transcript, chapters and the publish date from YouTube.
@@ -814,7 +815,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         SnackbarHost(
             snackbar,
             Modifier.align(Alignment.BottomCenter).padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 72.dp),
-        )
+        ) { ObsiSnackbar(it) }
     }
 
     // A highlight picked in search: show the place it came from.

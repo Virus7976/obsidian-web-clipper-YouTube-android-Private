@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -144,6 +145,9 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
     var savingAll by remember(listId) { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = picked != null) { picked = null }
     fun toast(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show()
+    // "Added to the queue" with Play next instead and Undo.
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    QueueAddedHost(app.queue, snackbar)
 
     LaunchedEffect(listId, attempt) {
         if (opened != null) return@LaunchedEffect
@@ -314,12 +318,16 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
         PickBar(
             picking = picked != null, count = picked?.size ?: 0,
             onCancel = { picked = null },
-            onQueue = { app.queueAll(pickedMetas()); picked = null; toast("Added to the queue.") },
+            onQueue = { app.queueAll(pickedMetas()); picked = null },
+            onQueueAt = { at -> app.queueAll(pickedMetas(), at); picked = null },
             onPlay = { val m = pickedMetas(); picked = null; app.playAll(m)?.let { nav.openVideo(it) } },
             modifier = Modifier.align(Alignment.TopCenter),
             onSelectAll = { picked = (picked.orEmpty() + shown.map { it.meta.id }).distinct() },
             onSave = { saving = pickedMetas() },
         )
         saving?.let { m -> SavePickedSheet(m, opened?.title.orEmpty(), onDismiss = { saving = null; picked = null }) }
+        androidx.compose.material3.SnackbarHost(
+            snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
+        ) { ObsiSnackbar(it) }
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
@@ -103,6 +104,9 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    // "Added to the queue" with Play next instead and Undo.
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
+    QueueAddedHost(app.queue, snackbar)
     val subs by app.subscriptions.all.collectAsState()
     val library by app.library.videos.collectAsState()
     // Back from a video on this channel: the page as it was, however long the video took. A channel
@@ -151,7 +155,7 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
     actionsFor?.let { id -> VideoActionsSheet(id, pending = actionsMeta, onSelect = { picked = listOf(id) }, onDismiss = { actionsFor = null }) }
     val queueOne: (String) -> Unit = { id ->
         scope.launch {
-            if (app.holdForQueue(id)) { app.queue.add(id); android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show() }
+            if (app.holdForQueue(id)) app.queue.add(id)
             else android.widget.Toast.makeText(ctx, "Could not reach YouTube. Try again.", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
@@ -396,10 +400,8 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
         PickBar(
             picking = picked != null, count = picked?.size ?: 0,
             onCancel = { picked = null },
-            onQueue = {
-                app.queueAll(pickedMetas()); picked = null
-                android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
-            },
+            onQueue = { app.queueAll(pickedMetas()); picked = null },
+            onQueueAt = { at -> app.queueAll(pickedMetas(), at); picked = null },
             onPlay = { val m = pickedMetas(); picked = null; app.playAll(m)?.let { nav.openVideo(it) } },
             modifier = Modifier.align(Alignment.TopCenter),
             // Select all takes every video on the tab you are looking at.
@@ -410,6 +412,9 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
             onSave = { saving = pickedMetas() },
         )
         saving?.let { m -> SavePickedSheet(m, o?.channel?.name.orEmpty(), onDismiss = { saving = null; picked = null }) }
+        androidx.compose.material3.SnackbarHost(
+            snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp),
+        ) { ObsiSnackbar(it) }
     }
 }
 

@@ -269,6 +269,8 @@ fun HomeScreen(
     // Every way of marking a video lands here, so each one can be undone the same way.
     fun toggleDone(id: String) { app.toggleDone(id) }
     DoneUndoHost(snackbar)
+    // "Added to the queue" with the other place (Play next or the end) and Undo, from anywhere on this screen.
+    QueueAddedHost(app.queue, snackbar)
 
     Box(Modifier.fillMaxSize()) {
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(
@@ -372,10 +374,8 @@ fun HomeScreen(
                 filter = feedFilter, onFilter = { feedFilter = it },
                 onOptions = { id -> actionsInPlaylist = false; actionsFromFeed = true; actionsMeta = feed.items.firstOrNull { it.meta.id == id }?.meta; actionsFor = id },
                 onQueue = { id -> scope.launch {
-                    if (app.holdForQueue(id)) {
-                        app.queue.add(id)
-                        android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
-                    } else android.widget.Toast.makeText(ctx, "Could not reach YouTube. Try again.", android.widget.Toast.LENGTH_SHORT).show()
+                    if (app.holdForQueue(id)) app.queue.add(id)
+                    else android.widget.Toast.makeText(ctx, "Could not reach YouTube. Try again.", android.widget.Toast.LENGTH_SHORT).show()
                 } },
                 onOpenVideo = onOpen, onOpenChannel = nav.openChannel,
                 onFind = { addInitial = null; addOpen = true },
@@ -587,10 +587,8 @@ fun HomeScreen(
         PickBar(
             picking = feedPicked != null, count = feedPicked?.size ?: 0,
             onCancel = { feedPicked = null },
-            onQueue = {
-                app.queueAll(pickedMetas()); feedPicked = null
-                android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
-            },
+            onQueue = { app.queueAll(pickedMetas()); feedPicked = null },
+            onQueueAt = { at -> app.queueAll(pickedMetas(), at); feedPicked = null },
             onPlay = { val m = pickedMetas(); feedPicked = null; app.playAll(m)?.let(onOpen) },
             modifier = Modifier.align(Alignment.TopCenter),
             onSelectAll = { feedPicked = (feedPicked.orEmpty() + feed.items.map { it.meta.id }).distinct() },
@@ -602,10 +600,8 @@ fun HomeScreen(
         PickBar(
             picking = pickedLib != null && showLibrary && (page == null || page == "videos") && openPlaylist == null, count = pickedLib?.size ?: 0,
             onCancel = { libPicked = null },
-            onQueue = {
-                app.queue.add(*pickedLib.orEmpty().toTypedArray()); libPicked = null
-                android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
-            },
+            onQueue = { app.queue.add(*pickedLib.orEmpty().toTypedArray()); libPicked = null },
+            onQueueAt = { at -> app.queue.put(pickedLib.orEmpty(), at); libPicked = null },
             onPlay = { val ids = pickedLib.orEmpty(); libPicked = null; playIds(app, ids)?.let(onOpen) },
             modifier = Modifier.align(Alignment.TopCenter),
             onSelectAll = { libPicked = (pickedLib.orEmpty() + videos.filter { it.playlistId.isEmpty() && (!settings.hideDone || !it.done) && filter.matches(it, savedAudio) && it.matchesQuery(query) }.map { it.meta.id }).distinct() },
@@ -623,7 +619,10 @@ fun HomeScreen(
             onQueue = {
                 val ids = pickedPl.orEmpty().flatMap { PlaylistTree.videoIds(playlists, it) }.distinct()
                 app.queue.add(*ids.filter { app.library.get(it) != null }.toTypedArray()); plUi.picked = null
-                android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onQueueAt = { at ->
+                val ids = pickedPl.orEmpty().flatMap { PlaylistTree.videoIds(playlists, it) }.distinct()
+                app.queue.put(ids.filter { app.library.get(it) != null }, at); plUi.picked = null
             },
             onPlay = {
                 val ids = pickedPl.orEmpty().flatMap { PlaylistTree.videoIds(playlists, it) }.distinct()
@@ -642,10 +641,8 @@ fun HomeScreen(
         PickBar(
             picking = pickedV != null && openP != null && showLibrary, count = pickedV?.size ?: 0,
             onCancel = { plVideosPicked = null },
-            onQueue = {
-                app.queue.add(*pickedV.orEmpty().toTypedArray()); plVideosPicked = null
-                android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
-            },
+            onQueue = { app.queue.add(*pickedV.orEmpty().toTypedArray()); plVideosPicked = null },
+            onQueueAt = { at -> app.queue.put(pickedV.orEmpty(), at); plVideosPicked = null },
             onPlay = { val ids = pickedV.orEmpty(); plVideosPicked = null; playIds(app, ids)?.let(onOpen) },
             modifier = Modifier.align(Alignment.TopCenter),
             onSelectAll = { openP?.let { p -> plVideosPicked = (pickedV.orEmpty() + p.videoIds).distinct() } },
@@ -692,7 +689,7 @@ fun HomeScreen(
             snackbar,
             Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.systemBars)
                 .padding(bottom = (if (nowId != null) 64.dp else 8.dp) + (if (tabbed) 72.dp else 4.dp)),
-        )
+        ) { ObsiSnackbar(it) }
     }
 }
 

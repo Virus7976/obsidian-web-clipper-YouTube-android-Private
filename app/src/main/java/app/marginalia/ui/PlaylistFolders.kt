@@ -83,6 +83,7 @@ import app.obsi.core.data.WATCH_LATER
 import app.obsi.core.ui.ConfirmStep
 import app.obsi.core.ui.DrawerMenu
 import app.obsi.core.ui.GroupCard
+import app.obsi.core.ui.QueueChoiceSheet
 import app.obsi.core.ui.ListRow
 import app.obsi.core.ui.MenuDivider
 import app.obsi.core.ui.MenuItem
@@ -292,10 +293,7 @@ private fun PlaylistsHeader(ui: PlaylistsUi, all: List<Playlist>, here: Playlist
                         MenuItem(text = { Text("Play all") }, leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) }, onClick = { go { playIds(app, ids)?.let(nav.openVideo) } })
                         MenuItem(text = { Text("Shuffle") }, leadingIcon = { Icon(Icons.Rounded.Shuffle, null) }, onClick = { go { playIds(app, ids, shuffle = true)?.let(nav.openVideo) } })
                         MenuItem(text = { Text("Add all to queue") }, leadingIcon = { Icon(Icons.Rounded.QueueMusic, null) }, onClick = {
-                            go {
-                                app.queue.add(*ids.filter { app.library.get(it) != null }.toTypedArray())
-                                android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
-                            }
+                            go { app.queue.add(*ids.filter { app.library.get(it) != null }.toTypedArray()) }
                         })
                     }
                     MenuItem(text = { Text("Folder options") }, leadingIcon = { Icon(Icons.Rounded.Tune, null) }, onClick = { go { ui.optionsFor = here.id } })
@@ -397,6 +395,7 @@ fun PlaylistOptionsSheet(id: String, ui: PlaylistsUi, inside: Boolean, onOpen: (
     val p = all.firstOrNull { it.id == id }
     if (p == null) { LaunchedEffect(Unit) { onDismiss() }; return }
     var step by remember { mutableStateOf<String?>(null) }
+    var queueChoice by remember { mutableStateOf(false) }
     val back = { step = null }
     val scheme = MaterialTheme.colorScheme
     val ids = PlaylistTree.videoIds(all, p.id)
@@ -420,13 +419,17 @@ fun PlaylistOptionsSheet(id: String, ui: PlaylistsUi, inside: Boolean, onOpen: (
                         if (ids.isNotEmpty()) {
                             ListRow(Icons.Rounded.PlayArrow, "Play all", subtitle = "Not watched ones first") { playIds(app, ids)?.let(nav.openVideo); onDismiss() }
                             ListRow(Icons.Rounded.Shuffle, "Shuffle") { playIds(app, ids, shuffle = true)?.let(nav.openVideo); onDismiss() }
-                            ListRow(Icons.Rounded.QueueMusic, "Add all to queue", subtitle = videoCount(ids.size)) {
+                            // A tap adds at the place set in Settings › Queue; holding asks: Play next or Add to end.
+                            ListRow(Icons.Rounded.QueueMusic, "Add all to queue", subtitle = videoCount(ids.size), onLongClick = { queueChoice = true }) {
                                 app.queue.add(*ids.filter { app.library.get(it) != null }.toTypedArray())
-                                android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
                                 onDismiss()
                             }
                         }
                     }
+                    if (queueChoice) QueueChoiceSheet(
+                        onPick = { place -> app.queue.put(ids.filter { app.library.get(it) != null }, place); onDismiss() },
+                        onDismiss = { queueChoice = false }, picks = false,
+                    )
                     if (!p.folder && p.videoIds.isNotEmpty()) GroupCard {
                         ListRow(Icons.AutoMirrored.Rounded.Sort, "Sort videos", subtitle = PlaylistTree.VideoSorts.firstOrNull { it.first == p.sort }?.second ?: "Your order") { step = "sort" }
                         if (inside) ListRow(Icons.Rounded.Checklist, "Select videos", subtitle = "To move, remove or queue several") { onPickVideos(); onDismiss() }
