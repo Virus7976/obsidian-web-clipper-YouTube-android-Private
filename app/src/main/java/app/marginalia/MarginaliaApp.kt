@@ -392,6 +392,21 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         return change
     }
 
+    /**
+     * Done or not done for many picked at once. Gives what each one changed, so one Undo puts them all back
+     * ([undoDone] each, last first). Those already so are left alone.
+     */
+    fun setDoneMany(ids: Collection<String>, done: Boolean): List<DoneChange> = ids.distinct().mapNotNull { id ->
+        val v = library.get(id) ?: return@mapNotNull null
+        if (v.done == done) return@mapNotNull null
+        val change = DoneChange(
+            id, done, v.doneAt, v.playlistId, queue.ids.value.indexOf(id),
+            if (!done) emptyList() else playlists.all.value.filter { it.removeWhenWatched && id in it.videoIds }.map { it.id to it.videoIds.indexOf(id) },
+        )
+        setDone(id, done)
+        change
+    }
+
     /** Puts back what [toggleDone] changed: done or not, the queue place and the playlists. */
     fun undoDone(c: DoneChange) {
         if (!c.done) { library.edit(c.id) { it.copy(doneAt = c.wasDoneAt) }; return }

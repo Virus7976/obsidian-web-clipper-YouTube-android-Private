@@ -121,6 +121,7 @@ import androidx.compose.ui.unit.sp
 import app.obsi.core.data.Playlist
 import app.obsi.core.data.PlaylistTree
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.TaskAlt
@@ -187,6 +188,10 @@ fun HomeScreen(
     var libPicked by remember { mutableStateOf<List<String>?>(null) }
     var openPlaylist by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var feedSaving by remember { mutableStateOf<List<app.marginalia.data.VideoMeta>?>(null) }
+    // Picked videos waiting for a tag or a category to add to all of them, or for Remove to be said yes to.
+    var tagPicked by remember { mutableStateOf<List<String>?>(null) }
+    var categoryPicked by remember { mutableStateOf<List<String>?>(null) }
+    var removePicked by remember { mutableStateOf<List<String>?>(null) }
     var filter by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = LibraryFilterSaver) { mutableStateOf(LibraryFilter()) }
     val playlists = app.playlists.all.collectAsState().value.notPrivatePlaylists()
     val queue by app.queue.ids.collectAsState()
@@ -590,6 +595,105 @@ fun HomeScreen(
         }
 
         StatusBarScrim()
+        // Every bulk action says what it did in the one-line notice, with Undo.
+        fun bulkNotice(said: String, undo: () -> Unit) = scope.undoNotice(snackbar, said, undo)
+        /** Changes each picked video with [step]; Undo puts back what each one was. Only the ones it changes count. */
+        fun editPicked(ids: List<String>, said: (Int) -> String, step: (SavedVideo) -> SavedVideo) {
+            val before = ids.mapNotNull { app.library.get(it) }.associateBy { it.meta.id }
+            val changing = before.values.filter { step(it) != it }.map { it.meta.id }
+            if (changing.isEmpty()) return
+            changing.forEach { id -> app.library.edit(id, step) }
+            bulkNotice(said(changing.size)) { changing.forEach { id -> before[id]?.let { old -> app.library.edit(id) { old } } } }
+        }
+        fun doneMany(ids: List<String>, done: Boolean) {
+            val changes = app.setDoneMany(ids, done)
+            if (changes.isEmpty()) return
+            bulkNotice(if (done) BulkWords.done(changes.size) else BulkWords.notDone(changes.size)) { changes.asReversed().forEach { app.undoDone(it) } }
+        }
+        /**
+         * What the many-picked bar does with library videos, the same as their hold menu where it makes sense.
+         * [clear] ends picking. [remove] is the bar's Remove, when it has one.
+         */
+        fun videoBulk(
+            ids: List<String>, clear: () -> Unit, selectAll: (() -> Unit)?,
+            remove: (() -> Unit)? = null, removeLabel: String = "Remove from ObsiTube", extra: List<SelectAction> = emptyList(),
+        ): BulkActions {
+            val picked = ids.mapNotNull { app.library.get(it) }
+            val later = app.playlists.get(WATCH_LATER)?.videoIds.orEmpty().toSet()
+            return BulkActions(
+                done = { doneMany(ids, true); clear() },
+                move = { feedSaving = picked.map { it.meta } },
+                moveLabel = "Add to a playlist", moveIcon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                later = if (ids.any { it !in later }) ({
+                    val add = ids.filter { it !in later }
+                    app.playlists.watchLater()
+                    add.forEach { app.playlists.addVideo(WATCH_LATER, it) }
+                    bulkNotice(BulkWords.later(add.size, "Watch later")) { add.forEach { app.playlists.removeVideo(WATCH_LATER, it) } }
+                    clear()
+                }) else null,
+                notDone = if (BulkRules.offerOff(picked) { it.done }) ({ doneMany(ids, false); clear() }) else null,
+                pin = if (BulkRules.offerOn(picked) { it.pinned }) ({ editPicked(ids, BulkWords::pinned) { it.copy(pinned = true) }; clear() }) else null,
+                unpin = if (BulkRules.offerOff(picked) { it.pinned }) ({ editPicked(ids, BulkWords::unpinned) { it.copy(pinned = false) }; clear() }) else null,
+                tag = { tagPicked = ids },
+                category = { categoryPicked = ids },
+                download = if (picked.any { !app.audio.has(it.meta.id) }) ({
+                    val add = picked.filter { !app.audio.has(it.meta.id) }
+                    add.forEach { app.audio.saveAsync(it.meta.id, it.meta.title) }
+                    bulkNotice(BulkWords.downloading(add.size)) { add.forEach { app.audio.remove(it.meta.id) } }
+                    clear()
+                }) else null,
+                downloadLabel = "Save audio for offline",
+                removeDownload = if (picked.any { app.audio.has(it.meta.id) }) ({
+                    val gone = picked.filter { app.audio.has(it.meta.id) }
+                    gone.forEach { app.audio.remove(it.meta.id) }
+                    bulkNotice(BulkWords.downloadsRemoved(gone.size)) { gone.forEach { app.audio.saveAsync(it.meta.id, it.meta.title) } }
+                    clear()
+                }) else null,
+                removeDownloadLabel = "Remove saved audio",
+                // A video kept only for a playlist or the queue can go to the library, like its hold menu.
+                moveToLibrary = if (picked.any { it.playlistId.isNotEmpty() }) ({ editPicked(ids, BulkWords::toLibrary) { it.copy(playlistId = "") }; clear() }) else null,
+                makePrivate = { bulkMakePrivate("video", ids) { said, undo -> bulkNotice(said, undo) }; clear() },
+                extra = extra,
+                selectAll = selectAll,
+                remove = remove, removeLabel = removeLabel,
+            )
+        }
+        tagPicked?.let { ids ->
+            val known = remember(videos) { videos.flatMap { it.tags }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() } }
+            QuickPick(
+                if (ids.size == 1) "Add a tag" else "Add a tag to ${ids.size}", known.map { PickItem(it, "#$it") }, null,
+                onPick = { p ->
+                    val t = p.id.trim().removePrefix("#").replace(' ', '-')
+                    tagPicked = null
+                    if (t.isNotEmpty()) editPicked(ids, { n -> BulkWords.tagged(n, t) }) { v -> if (v.tags.any { it.equals(t, true) }) v else v.copy(tags = v.tags + t) }
+                },
+                onDismiss = { tagPicked = null },
+                placeholder = "Find or type a tag", allowTyped = true, typedTitle = { "New tag #$it" },
+            )
+        }
+        categoryPicked?.let { ids ->
+            val known = remember(videos) { videos.map { it.category }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() } }
+            QuickPick(
+                if (ids.size == 1) "Set the category" else "Set the category of ${ids.size}", known.map { PickItem(it, it) }, null,
+                onPick = { p -> val c = p.id.trim(); categoryPicked = null; editPicked(ids, { n -> BulkWords.category(n, c) }) { it.copy(category = c) } },
+                onDismiss = { categoryPicked = null },
+                placeholder = "Find or type a category", allowTyped = true, typedTitle = { "New category \"$it\"" },
+            )
+        }
+        // Remove asks first, like a single video's Remove: highlights and saved audio leave the phone.
+        removePicked?.let { ids ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { removePicked = null },
+                title = { Text(if (ids.size == 1) "Remove this video?" else "Remove ${ids.size} videos?") },
+                text = { Text("Their highlights and saved audio are removed from this phone. Your Obsidian notes stay.") },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { removePicked = null; ids.forEach { app.removeVideo(it) } }) {
+                        Text("Remove", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { removePicked = null }) { Text("Keep") } },
+            )
+        }
         // Picking feed videos: what to do with them sits at the top, like Android's own picking bar.
         val pickedMetas = { feedPicked.orEmpty().mapNotNull { id -> feed.items.firstOrNull { it.meta.id == id }?.meta } }
         PickBar(
@@ -612,12 +716,13 @@ fun HomeScreen(
             onPlayNext = { app.queue.playNext(pickedLib.orEmpty()); libPicked = null },
             onPlay = { val ids = pickedLib.orEmpty(); libPicked = null; playIds(app, ids)?.let(onOpen) },
             modifier = Modifier.align(Alignment.TopCenter),
-            onSelectAll = { libPicked = (pickedLib.orEmpty() + videos.filter { it.playlistId.isEmpty() && (!settings.hideDone || !it.done) && filter.matches(it, savedAudio) && it.matchesQuery(query) }.map { it.meta.id }).distinct() },
-            onSave = { feedSaving = pickedLib.orEmpty().mapNotNull { id -> app.library.get(id)?.meta } },
             short = true,
-            actions = {
-                IconButton(onClick = { pickedLib.orEmpty().forEach { app.setDone(it, true) }; libPicked = null }) { Icon(Icons.Rounded.TaskAlt, "Mark as done") }
-            },
+            // Done and Add to a playlist beside Queue; the rest of the hold menu in ⋮, each with Undo.
+            bulk = if (pickedLib == null) null else videoBulk(
+                pickedLib, clear = { libPicked = null },
+                selectAll = { libPicked = (pickedLib + videos.filter { it.playlistId.isEmpty() && (!settings.hideDone || !it.done) && filter.matches(it, savedAudio) && it.matchesQuery(query) }.map { it.meta.id }).distinct() },
+                remove = { removePicked = pickedLib; libPicked = null },
+            ),
         )
         // Picking playlists and folders: move them, or play what is in them.
         val pickedPl = plUi.picked
@@ -637,11 +742,16 @@ fun HomeScreen(
                 plUi.picked = null; playIds(app, ids)?.let(onOpen)
             },
             modifier = Modifier.align(Alignment.TopCenter),
-            onSelectAll = { plUi.picked = (pickedPl.orEmpty() + PlaylistTree.children(playlists, plUi.folder).map { it.id }).distinct() },
             short = true,
-            actions = {
-                IconButton(onClick = { plUi.moving = pickedPl }) { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, "Move to a folder") }
-            },
+            // Move beside Queue; Make private (like a playlist's hold menu) and Select all in ⋮.
+            bulk = if (pickedPl == null) null else BulkActions(
+                move = { plUi.moving = pickedPl },
+                makePrivate = if (pickedPl.any { it != WATCH_LATER }) ({
+                    bulkMakePrivate("playlist", pickedPl.filter { it != WATCH_LATER }) { said, undo -> bulkNotice(said, undo) }
+                    plUi.picked = null
+                }) else null,
+                selectAll = { plUi.picked = (pickedPl + PlaylistTree.children(playlists, plUi.folder).map { it.id }).distinct() },
+            ),
         )
         // Picking videos inside a playlist: remove them, put them first, or add them elsewhere.
         val pickedV = plVideosPicked
@@ -653,30 +763,34 @@ fun HomeScreen(
             onPlayNext = { app.queue.playNext(pickedV.orEmpty()); plVideosPicked = null },
             onPlay = { val ids = pickedV.orEmpty(); plVideosPicked = null; playIds(app, ids)?.let(onOpen) },
             modifier = Modifier.align(Alignment.TopCenter),
-            onSelectAll = { openP?.let { p -> plVideosPicked = (pickedV.orEmpty() + p.videoIds).distinct() } },
-            onSave = { feedSaving = pickedV.orEmpty().mapNotNull { id -> app.library.get(id)?.meta } },
             short = true,
-            actions = {
-                if (openP != null) {
-                    IconButton(onClick = {
-                        app.playlists.setVideos(openP.id, pickedV.orEmpty().filter { it in openP.videoIds } + openP.videoIds.filter { it !in pickedV.orEmpty() })
+            // The same bar as the library's; inside a playlist Remove takes them out of it, and Move to the top is in ⋮.
+            bulk = if (pickedV == null || openP == null) null else videoBulk(
+                pickedV, clear = { plVideosPicked = null },
+                selectAll = { plVideosPicked = (pickedV + openP.videoIds).distinct() },
+                remove = {
+                    val gone = pickedV
+                    val was = openP.videoIds
+                    app.playlists.setVideos(openP.id, was - gone.toSet())
+                    plVideosPicked = null
+                    scope.launch {
+                        snackbar.currentSnackbarData?.dismiss()
+                        val r = kotlinx.coroutines.withTimeoutOrNull(3_000L) {
+                            snackbar.showSnackbar("Removed ${gone.size} from ${openP.title}", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Indefinite)
+                        }
+                        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.playlists.setVideos(openP.id, was)
+                        else tidyRemoved(app, openP.id, gone)
+                    }
+                },
+                removeLabel = "Remove from this playlist",
+                extra = listOf(
+                    SelectAction(Icons.Rounded.VerticalAlignTop, "Move to the top") {
+                        app.playlists.setVideos(openP.id, pickedV.filter { it in openP.videoIds } + openP.videoIds.filter { it !in pickedV })
                         if (openP.sort.isNotEmpty()) app.playlists.setSort(openP.id, "")
                         plVideosPicked = null
-                    }) { Icon(Icons.Rounded.VerticalAlignTop, "Move to the top") }
-                    IconButton(onClick = {
-                        val gone = pickedV.orEmpty()
-                        val was = openP.videoIds
-                        app.playlists.setVideos(openP.id, was - gone.toSet())
-                        plVideosPicked = null
-                        scope.launch {
-                            snackbar.currentSnackbarData?.dismiss()
-                            val r = snackbar.showSnackbar("Removed ${gone.size} from ${openP.title}", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-                            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.playlists.setVideos(openP.id, was)
-                            else tidyRemoved(app, openP.id, gone)
-                        }
-                    }) { Icon(Icons.Rounded.RemoveCircleOutline, "Remove from this playlist") }
-                }
-            },
+                    },
+                ),
+            ),
         )
         // The mini player rests on the tab bar, like Apple Music: what plays, then where you can go.
         val tabbed = visibleTabs.size > 1
