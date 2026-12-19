@@ -15,7 +15,7 @@ import app.obsi.core.player.SongNotes as SharedSongNotes
  * obsi-core; the part under it, asking YouTube for captions again, is ObsiTube's own.
  */
 @Composable
-fun SongNotes(video: SavedVideo, failure: String?, now: () -> Double, onSeek: (Double) -> Unit, onRetry: () -> Unit) {
+fun SongNotes(video: SavedVideo, failure: String?, now: () -> Double, onSeek: (Double) -> Unit, onRetry: () -> Unit, offline: Boolean = false) {
     val app = LocalApp.current
     val settings by app.settings.state.collectAsState()
     val listening by SongWords.busy.collectAsState()
@@ -24,15 +24,20 @@ fun SongNotes(video: SavedVideo, failure: String?, now: () -> Double, onSeek: (D
         itemId = video.meta.id,
         highlights = video.highlights,
         highlightColor = settings.highlightColor,
-        heading = if (busy) "Listening for the words…" else "No captions for this one",
+        heading = when {
+            busy -> "Listening for the words…"
+            // YouTube could not be reached: that is not the same as a video with no captions.
+            offline -> "You're offline"
+            else -> "No captions for this one"
+        },
         now = now,
         onSeek = onSeek,
         edit = { change -> app.library.edit(video.meta.id) { it.copy(highlights = change(it.highlights)) } },
     ) {
-        TextButton(onClick = onRetry) { Text("Try captions again") }
+        TextButton(onClick = onRetry) { Text(if (offline) "Try again" else "Try captions again") }
         // The last way: the transcript service listens to it. Shown only when one is set up.
-        if (!busy && SongWords.ready(app)) TextButton(onClick = { app.listenForWords(video.meta.id, force = true) }) { Text("Get the words by listening") }
-        if (!failure.isNullOrBlank() && failure != "This video has no captions.") Text(
+        if (!busy && !offline && SongWords.ready(app)) TextButton(onClick = { app.listenForWords(video.meta.id, force = true) }) { Text("Get the words by listening") }
+        if (!offline && !failure.isNullOrBlank() && failure != "This video has no captions.") Text(
             failure, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

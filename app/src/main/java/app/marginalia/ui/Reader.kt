@@ -120,7 +120,6 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -207,6 +206,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     var transcript by remember(videoId) { mutableStateOf<app.obsi.core.data.TranscriptData?>(null) }
     var status by remember(videoId) { mutableStateOf(Status.Loading) }
     var failure by remember(videoId) { mutableStateOf<String?>(null) }
+    /** YouTube could not be reached at all (not "this video has no captions"). */
+    var offline by remember(videoId) { mutableStateOf(false) }
     var retry by remember(videoId) { mutableIntStateOf(0) }
     // Words made by listening come a while later: load them when they are done.
     LaunchedEffect(videoId) {
@@ -292,6 +293,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             return@LaunchedEffect
         }
         if (transcript == null) status = Status.Loading
+        offline = false
         runCatching { app.fetchVideo(videoId, force = true) }
             .onSuccess { r ->
                 if (r?.transcript != null) {
@@ -305,6 +307,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             .onFailure {
                 if (transcript == null) {
                     failure = it.message
+                    // A network failure anywhere in the chain (no route, no DNS, timed out) means offline.
+                    offline = generateSequence(it as Throwable?) { e -> e.cause.takeIf { c -> c !== e } }.take(6).any { e -> e is java.io.IOException }
                     status = Status.Failed
                 }
             }
@@ -579,8 +583,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 if (!immersive) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(e, color = scheme.error, style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { app.player.retry() }, shapes = ButtonDefaults.shapes()) { Text("Try again") }
-                        FilledTonalButton(onClick = { openInYouTube(ctx, video.meta.id, ps.value.positionSec) }, shapes = ButtonDefaults.shapes()) { Text("Open in YouTube") }
+                        RowAction("Try again", { app.player.retry() })
+                        RowAction("Open in YouTube", { openInYouTube(ctx, video.meta.id, ps.value.positionSec) })
                     }
                 }
             }
@@ -652,7 +656,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                         },
                     )
                 } else if (status == Status.Failed) {
-                    SongNotes(video, failure, now = { ps.value.positionSec }, onSeek = { seek(it) }, onRetry = { retry++ })
+                    SongNotes(video, failure, now = { ps.value.positionSec }, onSeek = { seek(it) }, onRetry = { retry++ }, offline = offline)
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
                 }
@@ -722,37 +726,18 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     Modifier.navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = { showHighlights = true }) {
-                        Icon(Icons.Rounded.BorderColor, "Highlights", Modifier.size(20.dp), tint = scheme.tertiary)
-                        if (video.highlights.isNotEmpty()) {
-                            Spacer(Modifier.width(6.dp))
-                            Text("${video.highlights.size}", style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
-                        }
-                    }
+                    BarPill(Icons.Rounded.BorderColor, if (video.highlights.isNotEmpty()) "${video.highlights.size}" else null, "Highlights", { showHighlights = true }, tint = scheme.tertiary)
+                    Spacer(Modifier.width(8.dp))
                     val chapter = video.chapters.getOrNull(activeChapter)
-                    if (video.chapters.isNotEmpty()) TextButton(onClick = { showChapters = true }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.FormatListBulleted, "Chapters", Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            chapter?.title ?: "Chapters", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant,
-                        )
-                    } else Spacer(Modifier.weight(1f))
+                    if (video.chapters.isNotEmpty()) BarPill(Icons.Rounded.FormatListBulleted, chapter?.title ?: "Chapters", "Chapters", { showChapters = true }, Modifier.weight(1f, fill = false))
+                    Spacer(Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
                     // The loud button means one thing: you marked something that is not in Obsidian yet.
                     val clipped = video.clippedAt > 0
                     val unsaved = video.highlights.count { it.createdAt > video.clippedAt }
                     val label = when { !clipped -> "Clip"; unsaved > 0 -> "Clip $unsaved new"; else -> "Clipped" }
                     val icon = if (clipped && unsaved == 0) Icons.Rounded.Check else Icons.Rounded.Upload
-                    if (unsaved > 0) Button(onClick = { showSave = true }, shapes = ButtonDefaults.shapes()) {
-                        Icon(icon, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(label, maxLines = 1)
-                    } else FilledTonalButton(onClick = { showSave = true }, shapes = ButtonDefaults.shapes()) {
-                        Icon(icon, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(label, maxLines = 1)
-                    }
+                    BarPill(icon, label, null, { showSave = true }, main = unsaved > 0)
                 }
             }
         }
@@ -869,7 +854,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         val sheet = rememberModalBottomSheetState()
         SmoothSheet(onDismissRequest = { showChapters = false }, sheetState = sheet) {
             Column(Modifier.padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
-                Text("Chapters", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+                SheetHeader("Chapters", if (video.chapters.size == 1) "1 chapter" else "${video.chapters.size} chapters")
                 video.chapters.forEachIndexed { i, c ->
                     Row(
                         Modifier.fillMaxWidth().clickable {
@@ -921,6 +906,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     if (showAbout) {
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
         SmoothSheet(onDismissRequest = { showAbout = false }, sheetState = sheet) {
+            SheetHeader("About")
             Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(video.meta.title, style = MaterialTheme.typography.titleLarge)
                 AuthorLines(video)
@@ -986,11 +972,7 @@ private fun HighlightsSheet(video: SavedVideo, onDismiss: () -> Unit, onJump: (H
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         Box {
             Column(Modifier.padding(bottom = 24.dp)) {
-                Text(
-                    if (video.highlights.isEmpty()) "No highlights yet" else "${video.highlights.size} highlights",
-                    Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.titleLarge,
-                )
+                SheetHeader(if (video.highlights.isEmpty()) "No highlights yet" else if (video.highlights.size == 1) "1 highlight" else "${video.highlights.size} highlights")
                 if (video.highlights.isEmpty()) {
                     Text(
                         "Hold a word in the transcript. Drag the handles to take more, then pick a colour.",
@@ -1015,7 +997,7 @@ private fun HighlightsSheet(video: SavedVideo, onDismiss: () -> Unit, onJump: (H
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { onJump(h) }) { Text(YouTube.formatTime(h.startSec)) }
+                                RowAction(YouTube.formatTime(h.startSec), { onJump(h) }, Modifier.padding(end = 0.dp))
                                 Spacer(Modifier.weight(1f))
                                 ColorDots(h.color) { i -> change(h) { it.copy(color = i) } }
                                 IconButton(onClick = {
@@ -1029,13 +1011,7 @@ private fun HighlightsSheet(video: SavedVideo, onDismiss: () -> Unit, onJump: (H
                             if (h.text.isNotBlank()) Text(h.text, style = MaterialTheme.typography.bodyMedium)
                             var note by remember(h.id) { mutableStateOf(h.note) }
                             SaveWhenIdle(note, h.note) { n -> change(h) { it.copy(note = n) } }
-                            OutlinedTextField(
-                                value = note,
-                                onValueChange = { note = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = { Text("Add a note") },
-                                textStyle = MaterialTheme.typography.bodyMedium,
-                            )
+                            NoteBox(note, { note = it }, "Add a note")
                             if (h.tags.isNotEmpty()) Text(
                                 h.tags.joinToString(" ") { "#$it" }, style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1062,25 +1038,38 @@ internal fun SaveWhenIdle(text: String, saved: String, onSave: (String) -> Unit)
     DisposableEffect(Unit) { onDispose { if (latest != stored) save(latest) } }
 }
 
+/** A filled note box, the same look as the note field under a highlight. Grows with what you write. */
+@Composable
+private fun NoteBox(value: String, onChange: (String) -> Unit, placeholder: String) {
+    val scheme = MaterialTheme.colorScheme
+    androidx.compose.foundation.text.BasicTextField(
+        value = value, onValueChange = onChange,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(scheme.primary),
+        modifier = Modifier.fillMaxWidth(),
+        decorationBox = { inner ->
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 44.dp).background(scheme.surfaceContainerHighest, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = scheme.outline)
+                inner()
+            }
+        },
+    )
+}
+
 /** Search box for the transcript in front of you. Shows how many matches and steps between them. */
 @Composable
 private fun FindBar(query: String, count: Int, at: Int, onQuery: (String) -> Unit, onStep: (Int) -> Unit, onClose: () -> Unit) {
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(end = 8.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        androidx.compose.material3.OutlinedTextField(
-            value = query,
-            onValueChange = onQuery,
-            modifier = Modifier.weight(1f).focusRequester(focus),
-            singleLine = true,
-            placeholder = { Text("Find in this video") },
-            shape = RoundedCornerShape(50),
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onStep(1) }),
-        )
+        SearchField(query, onQuery, "Find in this video", Modifier.weight(1f).focusRequester(focus))
         Text(
             if (query.trim().length < 2) "" else if (count == 0) "None" else "${at + 1}/$count",
             Modifier.padding(horizontal = 8.dp),
@@ -1093,3 +1082,33 @@ private fun FindBar(query: String, count: Int, at: Int, onQuery: (String) -> Uni
     }
 }
 
+
+/**
+ * One button in the reader's bottom bar: a quiet pill with an icon and a short word. [main] makes it
+ * the loud one (inverse colours), for the one thing that needs you: highlights not saved yet.
+ */
+@Composable
+private fun BarPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String?,
+    description: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    main: Boolean = false,
+    tint: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick, modifier = modifier.heightIn(min = 44.dp), shape = androidx.compose.foundation.shape.CircleShape,
+        color = if (main) scheme.onSurface else scheme.surfaceContainerHighest,
+        contentColor = if (main) scheme.surface else scheme.onSurface,
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, description, Modifier.size(20.dp), tint = if (main || tint == androidx.compose.ui.graphics.Color.Unspecified) androidx.compose.material3.LocalContentColor.current else tint)
+            if (text != null) {
+                Spacer(Modifier.width(8.dp))
+                Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
