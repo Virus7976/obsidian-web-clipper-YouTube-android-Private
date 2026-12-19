@@ -7,3 +7,16 @@
 - Movies: the IMDb rating shows on every film page, with the number of votes.
 - Movies: films you have not rated yet show their IMDb rating under the poster, in Discover, search, the watchlist and More like this.
 - Movies: Discover shows grey placeholders while it loads, so nothing jumps.
+- Each Home tab remembers where you were in its list: switch tabs and come back to the same spot.
+- Coming back from a video to a YouTube playlist shows it at once, at the same place, with no spinner and no second load.
+- A channel's Shorts, Live and Playlists tabs keep what they loaded when you open a video and come back.
+- Coming back to the reader from a channel shows the transcript at once, with no loading flash.
+- A channel you come back to after a long video no longer reloads from the top.
+- If Android closes the app in the background, it opens again on the same screen (a video does not start playing by itself).
+- The Author, Fix the words and highlight note boxes look like the rest of the app's text boxes.
+- Small text pop-ups (default subject, Obsi folder, tags, template name) open as a sheet from the bottom with a Save button.
+- The Save to Obsidian sheet uses the app's one text box look.
+- Saved audio: tap a video to open it; the page no longer stalls reading file sizes.
+- The Install button for an update says how much mobile data it uses when you are not on Wi-Fi, and a download that was already done is not fetched again.
+- Highlights from the other Obsi apps and their Review count no longer blink empty each time you open a page.
+- Putting a backup back can no longer be undone by a save landing at the same moment.
