@@ -38,3 +38,4 @@
 - With no TMDB key, a film page shows its story, length, genres, director and cast from IMDb.
 - Watch trailer works with no TMDB key: the app finds the trailer on YouTube and plays it here.
 - More like this works with no TMDB key.
+- Playlists and folders have Move up and Move down in their hold menu. Each tap moves it one place and the menu stays open. It shows only when the list is in Your order.
