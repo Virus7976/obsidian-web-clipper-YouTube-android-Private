@@ -596,6 +596,15 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 )
             }
 
+            // ObsiTime: what you are tracking, and "Track Watching/<channel>?" while a video plays. Shows nothing
+            // when ObsiTime is not on the phone.
+            if (!immersive && !collapsed) {
+                app.obsi.core.ui.TimeChip(
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    suggest = if (playing) app.obsi.core.time.TimeClient.suggestion("Watching", video.meta.author.ifBlank { video.meta.title }, null) else null,
+                )
+            }
+
             playerError?.let { e ->
                 if (!immersive) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(e, color = scheme.error, style = MaterialTheme.typography.bodyMedium)
