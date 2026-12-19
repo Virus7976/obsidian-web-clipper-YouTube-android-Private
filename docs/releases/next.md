@@ -75,3 +75,11 @@
 - A note is written in one go and read back to check; if the write is cut short, the old text goes back in.
 - Private videos are no longer sent to the AI service or looked up by Find the source, and their notes get nothing new. Settings › Private says notes already in your vault stay there.
 - Messages about saving use one name ("Not saved to Obsidian: …") instead of "Auto-save".
+- Times in notes and links are always written with plain digits (1:05), even when the phone is set to Arabic, Persian or Bengali, so Clips and Obsidian can read them.
+- Search ignores accents and apostrophes: "cafe" finds "Café", "dont" finds "don’t", "rock and roll" finds "rock-and-roll". This works for titles, channels, playlists, tags, highlights and notes.
+- Search also finds a highlight by what AI wrote about it (its headline and context).
+- A word that starts a word ranks above one inside another ("art" finds "art" before "start").
+- A #tag search no longer hides one of two highlights that start on the same second.
+- Picking the vault folder now checks it is an Obsidian vault. If it is not, it says so and offers Pick again or Use anyway.
+- The vault step of the first-run guide tells people without Obsidian that their highlights stay in the app and can be shared or exported, with a Get Obsidian link.
+- Importing clipper settings no longer freezes the screen while the file is read.
