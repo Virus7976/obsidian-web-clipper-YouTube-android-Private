@@ -313,7 +313,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
             }
         }
         seedFromBundledClipperSettings()
-        updates.checkIfDue()
+        // No update check here: SelfUpdate looks when the app comes to the front, so a start by a widget or the
+        // player in the background never goes to the network.
     }
 
     /**
