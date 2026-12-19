@@ -9,3 +9,9 @@
 - Discover rows never end either: when a row's own list runs out it carries on with related films instead of stopping.
 - Scrolling Discover, the library, search and film pages is smooth: IMDb ratings come in with each page of films instead of loading card by card as you scroll, and nothing jumps when a rating, the cast or more films arrive.
 - A film page keeps grey places for the cast, the parents guide and More like this while they load, so the page does not move under your finger.
+- Hold a movie quote (film page, movie screen) to get a menu: Share as a card, Share as text, Copy, Note, Tags, Delete with Undo. A tap still does what it did.
+- Share as a card opens a card editor: a large live preview of the exact picture, then swatches for Background (blurred poster, poster colours, calm colours, light, dark), Text (four fonts, size, left or centre, quote marks), Show (title, speaker, time, app name) and Shape (Story, Square, Portrait).
+- From the editor: Share (the picture plus the quote as text), Save to photos, Copy image. The next card starts with the style you used last.
+- In the live words, a tapped line's "Share as a card" and Share on picked words open the same editor and menu.
+- Highlights in a video have a Share button in their note bar (card, text or copy). The video's thumbnail is the card's background.
+- The Highlights page and Review offer "Share as a card" next to "Share as text".
