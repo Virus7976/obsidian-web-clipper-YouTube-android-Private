@@ -15,6 +15,7 @@ import app.obsi.core.share.*
 
 import android.app.Application
 import app.marginalia.data.AudioCache
+import app.marginalia.data.ChannelSource
 import app.marginalia.data.Library
 import app.obsi.core.data.PlayQueue
 import app.obsi.core.data.Playlists
@@ -77,6 +78,12 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         openItem.value = videoId to -1.0
         return true
     }
+
+    // A film's trailer when TMDB has none: the best YouTube match, preferring one called a trailer.
+    override suspend fun findVideo(query: String): String? = runCatching {
+        val vids = ChannelSource.search(youtube, query).filterIsInstance<ChannelSource.Hit.Vid>().map { it.video.meta }
+        (vids.firstOrNull { it.title.contains("trailer", ignoreCase = true) } ?: vids.firstOrNull())?.id
+    }.getOrNull()
 
     /** A highlight picked in search: the reader scrolls to it when it opens. Video id and second. */
     val pendingSeek = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, Double>?>(null)
