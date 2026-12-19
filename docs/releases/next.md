@@ -1,0 +1,11 @@
+- Library › More › Movies shows your whole Reel film library, with posters. Tabs: Watched, Watchlist, Discover, Series, Quotes. Search finds your films first, then any film on TMDB.
+- Each film has its own page: poster, facts, story, parents guide, your stars, how many times you watched it, and its quotes.
+- When a movie ends, ObsiTube asks "How was it?". Stars (tap again for a half), Liked, and a review. All go to Reel.
+- Log a watch: pick the day, rate it, Save. No quotes needed.
+- Watchlist: add a film, or take it off. Reel gets the change.
+- Discover: films like the ones you rated 4 or more, trending this week, and best rated. Needs a free TMDB key; if Reel has one, ObsiTube uses it.
+- The parents guide shows before you press Start.
+- More subtitles each day: Wyzie Subs first (1,000 a day with a free key), then OpenSubtitles (sign in for 20 a day).
+- Settings › Movie quotes › Apps it watches: pick any app.
+- Fix: the End button on a movie no longer squeezes to one letter per line.
+- Needs Reel 0.9.84 (released) on the computer.
