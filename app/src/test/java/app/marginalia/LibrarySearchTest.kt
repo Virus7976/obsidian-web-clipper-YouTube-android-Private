@@ -111,3 +111,37 @@ class HighlightTagTest {
         assertTrue(LibrarySearch.search("poem", listOf(v), emptyList(), emptyList()).any { it.kind == HitKind.Highlight })
     }
 }
+
+/** Search ignores case, accents and apostrophes, and a tag search keeps two highlights on the same second apart. */
+class SearchFoldTest {
+    private val v = SavedVideo(
+        VideoMeta("fffffffffff", "Café Society", "Les Élèves"),
+        highlights = listOf(
+            Highlight("t1", 10.0, 12.0, "I don’t know where it went", "", 0, tags = listOf("mystery")),
+            Highlight("t2", 10.0, 14.0, "Same second, other words", "", 1, tags = listOf("mystery")),
+            Highlight("t3", 30.0, 32.0, "Plain words here", "", 2, headline = "Winston breaks up with Julia"),
+        ),
+    )
+
+    @Test fun tagHitsCarryTheirIdsSoNoneIsDropped() {
+        val hits = LibrarySearch.search("#mystery", listOf(v), emptyList(), emptyList()).filter { it.kind == HitKind.Highlight }
+        assertEquals(setOf("t1", "t2"), hits.map { it.id }.toSet())
+        assertEquals(2, hits.distinctBy { it.key }.size)
+    }
+
+    @Test fun dontFindsDont() {
+        val hit = LibrarySearch.search("dont", listOf(v), emptyList(), emptyList()).first { it.kind == HitKind.Highlight }
+        assertEquals("t1", hit.id)
+        val r = hit.snippetMatch!!
+        assertEquals("don’t", hit.snippet!!.substring(r.first, r.last + 1))
+    }
+
+    @Test fun cafeFindsCafeWithItsAccent() {
+        assertTrue(LibrarySearch.search("cafe", listOf(v), emptyList(), emptyList()).any { it.kind == HitKind.Video })
+        assertTrue(LibrarySearch.search("eleves", listOf(v), emptyList(), emptyList()).any { it.kind == HitKind.Video })
+    }
+
+    @Test fun whatAiWroteFindsTheHighlight() {
+        assertEquals("t3", LibrarySearch.search("winston julia", listOf(v), emptyList(), emptyList()).first { it.kind == HitKind.Highlight }.id)
+    }
+}
