@@ -20,3 +20,12 @@
 - The Install button for an update says how much mobile data it uses when you are not on Wi-Fi, and a download that was already done is not fetched again.
 - Highlights from the other Obsi apps and their Review count no longer blink empty each time you open a page.
 - Putting a backup back can no longer be undone by a save landing at the same moment.
+- New: Private. Hold a video, playlist or folder and tap Make private. On a channel you follow, tap Make private under Follow.
+- Films and series too: hold one in Movies (your shelf, Discover or search) and tap Make private. It leaves every Movies list, Discover, search and stats.
+- Private things leave Home, Library, search, Continue, highlights, review, the widgets and what the other Obsi apps see. A private folder hides everything inside it.
+- Settings › Private opens them with a PIN (4 to 8 numbers) or a password, and the phone's fingerprint, face or screen lock if you want.
+- Private locks again when you leave the app, or after 3 minutes without a touch.
+- After 5 wrong tries, each wrong try makes you wait longer: 30 seconds, then 1 minute, up to 30 minutes.
+- Forgot your PIN? Confirm it is you with the phone's screen lock, then set a new one. Private things stay private.
+- New setting: Lock the whole app. It asks for the lock each time you open ObsiTube.
+- Private follows you to your other phones through sync, and comes back with a backup.
