@@ -1,5 +1,9 @@
 package app.marginalia.ui
 
+import androidx.compose.foundation.layout.width
+import app.obsi.core.ui.makePrivateNow
+import app.obsi.core.lock.PrivateMarks
+import app.obsi.core.lock.PrivateMark
 import app.marginalia.data.SavedVideo
 import app.marginalia.data.libraryIds
 import app.obsi.core.*
@@ -240,6 +244,13 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
                         // One wide button, like YouTube's Subscribe.
                         if (following) PillButton("Following", { app.subscriptions.remove(o.channel.url); app.feed.forget(o.channel.url) }, tone = PillTone.Quiet)
                         else PillButton("Follow", { app.subscriptions.add(o.channel); app.feed.refresh(force = true) })
+                        // A followed channel can be private: it leaves your channels and the feed.
+                        val privateNow = PrivateMark.keyOf("channel", o.channel.url) in PrivateMarks.hidden.collectAsState().value
+                        if (following && !privateNow) androidx.compose.material3.TextButton(onClick = { makePrivateNow(ctx, "channel", o.channel.url) }) {
+                            Icon(androidx.compose.material.icons.Icons.Rounded.Lock, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Make private")
+                        }
                     }
                 }
                 // The tabs stay at the top while the list scrolls under them.

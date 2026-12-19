@@ -1,5 +1,6 @@
 package app.marginalia.ui
 
+import app.obsi.core.ui.notPrivatePlaylists
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -61,7 +62,8 @@ fun PlaylistPickPanel(
     newName: String = "",
 ) {
     val app = LocalApp.current
-    val all by app.playlists.all.collectAsState()
+    // A private playlist is not offered: its name would show.
+    val all = app.playlists.all.collectAsState().value.notPrivatePlaylists()
     var query by remember { mutableStateOf("") }
     val lists = remember(all) { PlaylistTree.lists(all) }
     val shown = remember(lists, query) { matchPlaylists(lists, query) }

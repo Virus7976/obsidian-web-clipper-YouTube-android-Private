@@ -5,6 +5,7 @@ import app.obsi.core.movie.MovieMarker
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Movie
 import app.obsi.core.widget.WidgetActions
+import app.obsi.core.lock.PrivateUi
 
 import app.obsi.core.ui.WhatsNewAfterUpdate
 import app.obsi.core.ui.ObsiOnLeave
@@ -168,6 +169,13 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                 app.openItem.value = null
                 if (at >= 0) app.pendingSeek.value = id to at
                 nav.openVideo(id)
+            }
+            // A video or channel tapped in Settings › Private.
+            val privateAsk by PrivateUi.opening.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(privateAsk) {
+                val p = privateAsk ?: return@LaunchedEffect
+                PrivateUi.opening.value = null
+                if (p.kind == "channel") nav.openChannel(p.id) else nav.openVideo(p.id)
             }
             // The movie notification or the Mark quote tile asked for a movie, or for the start sheet.
             val movieAsk by ObsiMovies.openRequest.collectAsState()

@@ -1,5 +1,6 @@
 package app.marginalia.ui
 
+import app.obsi.core.ui.notPrivate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -11,7 +12,8 @@ import app.obsi.core.ui.HighlightReviewScreen
 fun ReviewScreen(onBack: () -> Unit) {
     val app = LocalApp.current
     val nav = LocalNav.current
-    val items by app.library.videos.collectAsState()
+    // Highlights from private videos stay in Settings › Private.
+    val items = app.library.videos.collectAsState().value.notPrivate("video") { it.meta.id }
     HighlightReviewScreen(
         onBack = onBack,
         reviews = app.reviews,

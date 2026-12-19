@@ -1,5 +1,6 @@
 package app.marginalia
 
+import app.obsi.core.lock.withoutPrivate
 import app.obsi.core.widget.ContinueText
 import app.obsi.core.widget.WidgetSource
 import app.obsi.core.widget.widgetDeck
@@ -106,12 +107,12 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         app.obsi.core.share.SharedSetup.source = { app.obsi.core.share.SharedSetup.of(settings.value) }
         app.obsi.core.share.SharedStyle.source = { app.obsi.core.share.ObsiStyle.of(settings.value) }
         app.obsi.core.share.SharedSettings.source = { settings.value }
-        app.obsi.core.share.SharedReview.due = { settings.state.value.let { st -> reviews.today(library.list(), st.reviewNewPerDay, st.reviewMaxPerDay) }.map { shared(it.item, it.highlight) } }
+        app.obsi.core.share.SharedReview.due = { settings.state.value.let { st -> reviews.today(shownVideos(), st.reviewNewPerDay, st.reviewMaxPerDay) }.map { shared(it.item, it.highlight) } }
         app.obsi.core.share.SharedReview.act = { key, action -> reviews.act(key, action) }
         app.obsi.core.share.SharedSearch.source = { q ->
-            app.marginalia.data.LibrarySearch.search(q, library.list(), playlists.all.value, subscriptions.all.value).mapNotNull { h ->
+            app.marginalia.data.LibrarySearch.search(q, shownVideos(), shownPlaylists(), subscriptions.all.value.withoutPrivate("channel") { it.url }).mapNotNull { h ->
                 when (h.kind) { app.marginalia.data.HitKind.Video -> hitFor(h, "item"); app.marginalia.data.HitKind.Highlight -> hitFor(h, "highlight"); else -> null }
-            } + runCatching { textIndex.search(q, library.list().map { app.obsi.core.data.TextIndex.Item(it.meta.id, false) }, perItem = 2, limit = 20) }.getOrDefault(emptyList()).mapNotNull { f ->
+            } + runCatching { textIndex.search(q, shownVideos().map { app.obsi.core.data.TextIndex.Item(it.meta.id, false) }, perItem = 2, limit = 20) }.getOrDefault(emptyList()).mapNotNull { f ->
                 val v = library.get(f.id) ?: return@mapNotNull null
                 app.obsi.core.share.SharedHit(app.obsi.core.ObsiApp.Tube, "text", v.meta.title, "", f.snippet, f.id, f.at.toString(), 30.0)
             }
@@ -255,7 +256,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         // Time spent, for the shared stats: counted while something plays, in the app or in the background.
         appScope.launch {
             val log = app.obsi.core.data.Activity.log(this@MarginaliaApp)
-            while (true) { kotlinx.coroutines.delay(15_000); player.state.value.let { p -> if (p.playing) log.addTime(15, p.title) } }
+            while (true) { kotlinx.coroutines.delay(15_000); player.state.value.let { p -> if (p.playing) log.addTime(15, if (app.obsi.core.lock.PrivateMarks.isPrivate("video", p.videoId.orEmpty())) "" else p.title) } }
         }
         // The reminder alarm follows the settings.
         appScope.launch {
@@ -619,12 +620,12 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
     // ---------- the home-screen widgets (the work is in obsi-core) ----------
 
     /** The videos Home lists under "Pick up where you left off", the one playing too. */
-    override suspend fun recent(context: android.content.Context, n: Int) = library.list()
+    override suspend fun recent(context: android.content.Context, n: Int) = shownVideos()
         .filter { !it.done && it.positionSec > 5 && it.resumeSec > 0.0 }
         .sortedByDescending { maxOf(it.playedAt, it.updatedAt) }.take(n)
         .map { ContinueText.timed(it.meta.id, it.meta.title, it.positionSec, it.meta.durationSec.toDouble()) }
 
-    override fun reviewDeck() = reviews.widgetDeck(library.list()) { it.meta.title }
+    override fun reviewDeck() = reviews.widgetDeck(shownVideos()) { it.meta.title }
 
     // ---------- the shared player's service and lock screen ----------
 
@@ -637,7 +638,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
 
     /** The widget's Play, a headset or the media card after Android closed the app: the last video you played, from its place. */
     override fun resumeItem(): PlayerHost.Upcoming? =
-        library.list().filter { it.playedAt > 0 }.maxByOrNull { it.playedAt }
+        shownVideos().filter { it.playedAt > 0 }.maxByOrNull { it.playedAt }
             ?.let { PlayerHost.Upcoming(it.meta.id, it.meta.title, it.meta.author, it.resumeSec) }
 
     override fun nowPlayingIntent(context: android.content.Context): android.content.Intent =
@@ -650,6 +651,32 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
 
     /** Every highlight, for the other Obsi apps to show. */
 
+    // ---------- Settings › Private ----------
+
+    /** The library without private videos: for widgets, other Obsi apps, review. */
+    private fun shownVideos() = library.list().withoutPrivate("video") { it.meta.id }
+
+    /** Playlists and folders without private ones, and without what sits inside a private folder. */
+    private fun shownPlaylists() = app.obsi.core.lock.PrivateRules.playlists(playlists.all.value, app.obsi.core.lock.PrivateMarks.hidden.value)
+
+    override fun privateItems(): List<app.obsi.core.lock.PrivateItem> {
+        val marks = app.obsi.core.lock.PrivateMarks
+        fun item(v: app.marginalia.data.SavedVideo) =
+            app.obsi.core.lock.PrivateItem("video", v.meta.id, v.meta.title, "Videos", v.meta.uploader, v.meta.thumb)
+        val videos = library.list().filter { marks.isPrivate("video", it.meta.id) }.map(::item)
+        val all = playlists.all.value
+        val lists = all.filter { marks.isPrivate("playlist", it.id) }.map { p ->
+            val inside = app.obsi.core.data.PlaylistTree.videoIds(all, p.id).mapNotNull { library.get(it) }.map(::item)
+            app.obsi.core.lock.PrivateItem(
+                "playlist", p.id, p.title, if (p.folder) "Folders" else "Playlists", "${inside.size} video${if (inside.size == 1) "" else "s"}",
+                inside.firstOrNull()?.thumb.orEmpty(), children = inside, opens = false,
+            )
+        }
+        val channels = subscriptions.all.value.filter { marks.isPrivate("channel", it.url) }
+            .map { app.obsi.core.lock.PrivateItem("channel", it.url, it.name, "Channels", thumb = it.avatar) }
+        return videos + lists + channels
+    }
+
     /** This app's answer when another Obsi app searches. */
     private fun hitFor(h: app.marginalia.data.Hit, kind: String) = app.obsi.core.share.SharedHit(
         app = app.obsi.core.ObsiApp.Tube, kind = kind, title = h.title, subtitle = h.subtitle, snippet = h.snippet.orEmpty(),
@@ -658,7 +685,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
     )
 
     private fun sharedHighlights(): List<app.obsi.core.share.SharedHighlight> =
-        library.list().flatMap { v -> v.highlights.map { h -> shared(v, h) } }
+        shownVideos().flatMap { v -> v.highlights.map { h -> shared(v, h) } }
 
     private fun shared(v: app.marginalia.data.SavedVideo, h: app.obsi.core.data.Highlight) = app.obsi.core.share.SharedHighlight(
         app = app.obsi.core.ObsiApp.Tube, itemId = v.meta.id, itemTitle = v.meta.title, text = h.text, note = h.note,

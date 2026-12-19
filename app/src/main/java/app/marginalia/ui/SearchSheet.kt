@@ -1,5 +1,7 @@
 package app.marginalia.ui
 
+import app.obsi.core.ui.notPrivatePlaylists
+import app.obsi.core.ui.notPrivate
 import app.obsi.core.ui.Dictionary
 import app.obsi.core.ui.lookUpWord
 import app.obsi.core.ai.Meaning
@@ -93,9 +95,10 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
     val app = LocalApp.current
     val nav = LocalNav.current
     val settings by app.settings.state.collectAsState()
-    val videos by app.library.videos.collectAsState()
-    val playlists by app.playlists.all.collectAsState()
-    val channels by app.subscriptions.all.collectAsState()
+    // Private things are never found here: Settings › Private has them.
+    val videos = app.library.videos.collectAsState().value.notPrivate("video") { it.meta.id }
+    val playlists = app.playlists.all.collectAsState().value.notPrivatePlaylists()
+    val channels = app.subscriptions.all.collectAsState().value.notPrivate("channel") { it.url }
     val scheme = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf<HitKind?>(null) }

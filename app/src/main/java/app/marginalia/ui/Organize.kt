@@ -1,5 +1,7 @@
 package app.marginalia.ui
 
+import app.obsi.core.ui.PrivateListRow
+import app.obsi.core.lock.PrivateMarks
 import app.obsi.core.ai.HighlightContext
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Hub
@@ -423,6 +425,10 @@ fun VideoActionsSheet(
                 if (inPlaylist || !v.inLibrary) {
                     RowDivider()
                     ListRow(Icons.Rounded.Add, "Move to library") { app.library.edit(videoId) { it.copy(playlistId = "") }; onDismiss() }
+                }
+                if (!PrivateMarks.isPrivate("video", videoId)) {
+                    RowDivider()
+                    PrivateListRow("video", videoId) { onDismiss() }
                 }
                 RowDivider()
                 ListRow(Icons.Rounded.Delete, "Remove from ObsiTube", scheme.error) { step = "remove" }

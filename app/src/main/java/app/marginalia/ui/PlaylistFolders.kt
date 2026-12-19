@@ -1,5 +1,7 @@
 package app.marginalia.ui
 
+import app.obsi.core.ui.PrivateListRow
+import app.obsi.core.ui.notPrivatePlaylists
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -345,7 +347,8 @@ fun MoveToFolderPanel(ids: List<String>, onBack: (() -> Unit)?, onDone: (String)
     val all by app.playlists.all.collectAsState()
     val from = ids.mapNotNull { id -> all.firstOrNull { it.id == id } }
     val now = from.map { PlaylistTree.parentOf(all, it) }.distinct()
-    val targets = PlaylistTree.targets(all, ids)
+    // A private folder is not offered: its name would show.
+    val targets = PlaylistTree.targets(all, ids).notPrivatePlaylists()
     val items = (if (now != listOf("")) listOf(PickItem("", "Top", "Not in a folder")) else emptyList()) +
         targets.filter { listOf(it.id) != now }.map { PickItem(it.id, it.title, PlaylistTree.where(all, it.id).ifEmpty { "At the top" }) }
     QuickPickPanel(
@@ -435,6 +438,7 @@ fun PlaylistOptionsSheet(id: String, ui: PlaylistsUi, inside: Boolean, onOpen: (
                             onDismiss()
                         }
                         if (ids.isNotEmpty()) ListRow(Icons.Rounded.Share, "Share as a list", subtitle = "Titles and links") { shareList(ctx, app, p); onDismiss() }
+                        if (p.id != WATCH_LATER) PrivateListRow("playlist", p.id) { onDismiss() }
                     }
                     if (p.id != WATCH_LATER) GroupCard {
                         ListRow(Icons.Rounded.Delete, if (p.folder) "Delete folder" else "Delete playlist", scheme.error,

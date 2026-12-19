@@ -1,5 +1,7 @@
 package app.marginalia.ui
 
+import app.obsi.core.ui.notPrivatePlaylists
+import app.obsi.core.ui.notPrivate
 import app.obsi.core.movie.Movies as ObsiMovies
 import app.obsi.core.movie.MovieMarker
 import app.obsi.core.movie.ReelLibrary
@@ -142,7 +144,8 @@ fun HomeScreen(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by app.settings.state.collectAsState()
-    val videos by app.library.videos.collectAsState()
+    // Private videos, playlists and channels show only in Settings › Private.
+    val videos = app.library.videos.collectAsState().value.notPrivate("video") { it.meta.id }
     val libraryRead by app.library.loaded.collectAsState()
     val playedAtById = remember(videos) { videos.associate { it.meta.id to it.playedAt } }
     val movieList by ObsiMovies.store(ctx).movies.collectAsState()
@@ -163,8 +166,10 @@ fun HomeScreen(
     /** Null when not picking. Otherwise the feed videos picked so far, in the order picked. */
     var feedPicked by remember { mutableStateOf<List<String>?>(null) }
     var addInitial by remember { mutableStateOf<String?>(null) }
-    val subs by app.subscriptions.all.collectAsState()
-    val feed by app.feed.state.collectAsState()
+    val subs = app.subscriptions.all.collectAsState().value.notPrivate("channel") { it.url }
+    val feedAll by app.feed.state.collectAsState()
+    val feedItems = feedAll.items.notPrivate("channel") { it.channelUrl }.notPrivate("video") { it.meta.id }
+    val feed = remember(feedAll, feedItems) { if (feedItems === feedAll.items) feedAll else feedAll.copy(items = feedItems) }
     val feedBusy by app.feed.busy.collectAsState()
     val feedFailed by app.feed.failed.collectAsState()
     val nav = LocalNav.current
@@ -182,7 +187,7 @@ fun HomeScreen(
     var openPlaylist by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var feedSaving by remember { mutableStateOf<List<app.marginalia.data.VideoMeta>?>(null) }
     var filter by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = LibraryFilterSaver) { mutableStateOf(LibraryFilter()) }
-    val playlists by app.playlists.all.collectAsState()
+    val playlists = app.playlists.all.collectAsState().value.notPrivatePlaylists()
     val queue by app.queue.ids.collectAsState()
     val reviewCards by app.reviews.cards.collectAsState()
     val othersDue = rememberOthersDue()

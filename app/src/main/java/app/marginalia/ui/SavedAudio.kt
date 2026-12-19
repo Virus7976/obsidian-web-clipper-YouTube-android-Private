@@ -1,5 +1,7 @@
 package app.marginalia.ui
 
+import app.obsi.core.lock.PrivateMarks
+import app.obsi.core.lock.PrivateMark
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -51,7 +53,11 @@ fun SavedAudioPage(onBack: () -> Unit) {
     val videos by app.library.videos.collectAsState()
     var confirmAll by remember { mutableStateOf(false) }
     // Biggest first: those free the most room. File sizes are read off the main thread.
-    val titles = remember(videos) { videos.associate { it.meta.id to it.meta.title } }
+    // A private video's name does not show here.
+    val hiddenMarks by PrivateMarks.hidden.collectAsState()
+    val titles = remember(videos, hiddenMarks) {
+        videos.associate { it.meta.id to if (PrivateMark.keyOf("video", it.meta.id) in hiddenMarks) "Private video" else it.meta.title }
+    }
     val sizes by androidx.compose.runtime.produceState(emptyMap<String, Double>(), saved) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { saved.associateWith { app.audio.sizeMb(it) } }
     }
