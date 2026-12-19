@@ -140,3 +140,6 @@
 - Dates from a template ({{date:YYYY-MM-DD}} and the like) are always written with plain digits, whatever the phone's language.
 - A note you renamed or moved in Obsidian is found by its obsi_id first, so it is never saved twice.
 - Obsi/Obsi.base, one Bases table of every Obsi note, is put in your vault the first time a note is saved. It is never written over.
+- With ObsiTime on your phone, the player shows what you're tracking ("● School/Math · 25 min"); tap it to stop or switch.
+- While a video plays, it offers "Track Watching/<channel>?", and one tap starts it.
+- ObsiTime appears in the row of Obsi apps.
