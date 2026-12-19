@@ -82,6 +82,11 @@ private class TabLoad(
     val error: Boolean = false,
 )
 
+/** The Shorts, Live and Playlists tabs of channels opened lately. Only touched on the main thread. */
+private val tabCache = object : LinkedHashMap<String, Map<String, TabLoad>>(8, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Map<String, TabLoad>>?) = size > 8
+}
+
 /**
  * A channel's page, laid out like YouTube's: banner, picture, name, Follow, then tabs for
  * Videos, Shorts, Live and Playlists. Tap a video to read it, or a playlist to open it.
@@ -95,7 +100,10 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val subs by app.subscriptions.all.collectAsState()
     val library by app.library.videos.collectAsState()
-    val cached = remember(url) { app.channelPages[url]?.takeIf { System.currentTimeMillis() - it.at < 15 * 60_000L } }
+    // Back from a video on this channel: the page as it was, however long the video took. A channel
+    // opened fresh after a quarter of an hour is fetched again.
+    var shownBefore by rememberSaveable(url) { mutableStateOf(false) }
+    val cached = remember(url) { app.channelPages[url]?.takeIf { shownBefore || System.currentTimeMillis() - it.at < 15 * 60_000L } }
     var opened by remember(url) { mutableStateOf(cached?.opened) }
     var videos by remember(url) { mutableStateOf(cached?.videos.orEmpty()) }
     var error by remember(url) { mutableStateOf<String?>(null) }
@@ -108,7 +116,11 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
     var sort by rememberSaveable(url) { mutableStateOf("date") }
     var down by rememberSaveable(url) { mutableStateOf(true) }
     var filter by rememberSaveable(url) { mutableStateOf(WatchFilter.ALL) }
-    val tabLoads = remember(url) { mutableStateMapOf<String, TabLoad>() }
+    val tabLoads = remember(url) { mutableStateMapOf<String, TabLoad>().apply { if (cached != null) tabCache[url]?.let { putAll(it) } } }
+    // Shorts, Live and Playlists keep what they loaded too. A tab that failed is asked again next time.
+    androidx.compose.runtime.DisposableEffect(url) {
+        onDispose { tabCache[url] = tabLoads.filterValues { !it.error }.toMap() }
+    }
     var actionsFor by remember { mutableStateOf<String?>(null) }
     var actionsMeta by remember { mutableStateOf<app.marginalia.data.VideoMeta?>(null) }
     /** Null when not picking. Otherwise the videos picked so far, in the order picked. */
@@ -120,6 +132,7 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
     var moreFailed by remember(url) { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = picked != null) { picked = null }
 
+    LaunchedEffect(opened) { if (opened != null) shownBefore = true }
     LaunchedEffect(url, attempt) {
         if (cached != null || opened != null) return@LaunchedEffect
         runCatching { ChannelSource.open(app.youtube, url) }

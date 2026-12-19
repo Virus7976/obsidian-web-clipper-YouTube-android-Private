@@ -92,7 +92,10 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
             // After an update: what changed, one time.
             WhatsNewAfterUpdate()
             ObsiOnLeave()
-            val stack = remember { mutableStateListOf<Screen>(Screen.Home).also { if (ObsiOnboarding.needed(app.settings.value)) it.add(Screen.Welcome) } }
+            // Kept when Android ends the app in the background, so coming back opens the same screen.
+            val stack = androidx.compose.runtime.saveable.rememberSaveable(saver = ScreenStackSaver) {
+                mutableStateListOf<Screen>(Screen.Home).also { if (ObsiOnboarding.needed(app.settings.value)) it.add(Screen.Welcome) }
+            }
             // Home stays underneath. A second Back in the same frame must not take it away too.
             fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
             BackHandler(enabled = stack.size > 1 && stack.last() != Screen.Welcome) { pop() }
@@ -284,3 +287,58 @@ private fun depth(s: Screen) = when (s) {
     Screen.MovieSettings -> 2
     Screen.SavedAudio -> 2
 }
+
+/** A screen as a short line of text, to keep the open screens when Android ends the app. */
+internal fun screenKey(s: Screen): String = when (s) {
+    Screen.Home -> "home"
+    Screen.Welcome -> "welcome"
+    is Screen.Reader -> "reader:" + s.id
+    is Screen.Channel -> "channel:" + s.url
+    is Screen.YtList -> "ytlist:" + s.id
+    Screen.Settings -> "settings"
+    Screen.Review -> "review"
+    Screen.Highlights -> "highlights"
+    Screen.Stats -> "stats"
+    is Screen.Template -> "template:" + s.id
+    Screen.Movies -> "movies"
+    Screen.SavedAudio -> "audio"
+    is Screen.Movie -> "movie:" + s.id
+    Screen.MovieSettings -> "moviesettings"
+}
+
+/** The screen a [screenKey] line names, or null for one this version does not know. */
+internal fun screenOf(key: String): Screen? {
+    val kind = key.substringBefore(':')
+    val arg = key.substringAfter(':', "")
+    return when (kind) {
+        "home" -> Screen.Home
+        "welcome" -> Screen.Welcome
+        "reader" -> arg.takeIf { it.isNotEmpty() }?.let { Screen.Reader(it) }
+        "channel" -> arg.takeIf { it.isNotEmpty() }?.let { Screen.Channel(it) }
+        "ytlist" -> arg.takeIf { it.isNotEmpty() }?.let { Screen.YtList(it) }
+        "settings" -> Screen.Settings
+        "review" -> Screen.Review
+        "highlights" -> Screen.Highlights
+        "stats" -> Screen.Stats
+        "template" -> arg.takeIf { it.isNotEmpty() }?.let { Screen.Template(it) }
+        "movies" -> Screen.Movies
+        "audio" -> Screen.SavedAudio
+        "movie" -> arg.takeIf { it.isNotEmpty() }?.let { Screen.Movie(it) }
+        "moviesettings" -> Screen.MovieSettings
+        else -> null
+    }
+}
+
+/**
+ * The screens brought back, always with Home at the bottom. A reader is left out: opening it starts its
+ * video, and the app coming back after hours must not start playing by itself.
+ */
+internal fun restoreStack(keys: List<String>): List<Screen> {
+    val screens = keys.mapNotNull(::screenOf).filter { it != Screen.Home && it !is Screen.Reader }
+    return listOf(Screen.Home) + screens
+}
+
+private val ScreenStackSaver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateList<Screen>, String>(
+    save = { st -> st.map(::screenKey) },
+    restore = { keys -> mutableStateListOf<Screen>().apply { addAll(restoreStack(keys)) } },
+)

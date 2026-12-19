@@ -46,14 +46,19 @@ fun sizeLabel(mb: Double): String = when {
 @Composable
 fun SavedAudioPage(onBack: () -> Unit) {
     val app = LocalApp.current
+    val nav = LocalNav.current
     val saved by app.audio.saved.collectAsState()
     val videos by app.library.videos.collectAsState()
     var confirmAll by remember { mutableStateOf(false) }
-    // Biggest first: those free the most room.
-    val rows = remember(saved, videos) {
-        saved.map { id -> Triple(id, videos.firstOrNull { it.meta.id == id }?.meta?.title ?: id, app.audio.sizeMb(id)) }.sortedByDescending { it.third }
+    // Biggest first: those free the most room. File sizes are read off the main thread.
+    val titles = remember(videos) { videos.associate { it.meta.id to it.meta.title } }
+    val sizes by androidx.compose.runtime.produceState(emptyMap<String, Double>(), saved) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { saved.associateWith { app.audio.sizeMb(it) } }
     }
-    val total = rows.sumOf { it.third }
+    val rows = remember(saved, titles, sizes) {
+        saved.map { id -> Triple(id, titles[id] ?: id, sizes[id]) }.sortedByDescending { it.third ?: 0.0 }
+    }
+    val total = rows.sumOf { it.third ?: 0.0 }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -61,7 +66,7 @@ fun SavedAudioPage(onBack: () -> Unit) {
             bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp,
         ),
     ) {
-        item("head") { BackRow("Saved audio", onBack, if (rows.isEmpty()) null else sizeLabel(total)) }
+        item("head") { BackRow("Saved audio", onBack, if (rows.isEmpty() || sizes.isEmpty()) null else sizeLabel(total)) }
         if (rows.isEmpty()) item("none") {
             EmptyState(Icons.Rounded.DownloadDone, "No saved audio", "Hold a video and tap Save audio. It then plays with no network.")
         } else {
@@ -73,7 +78,12 @@ fun SavedAudioPage(onBack: () -> Unit) {
             item("list") {
                 Section("Videos") {
                     rows.forEach { (id, title, mb) ->
-                        ListRow(title, value = sizeLabel(mb), trailing = { RowAction("Remove", { app.audio.remove(id) }) })
+                        // Tap plays the video; Remove takes only its audio off the phone.
+                        ListRow(
+                            title, value = mb?.let(::sizeLabel),
+                            onClick = if (id in titles) ({ nav.openVideo(id) }) else null,
+                            trailing = { RowAction("Remove", { app.audio.remove(id) }) },
+                        )
                     }
                 }
             }

@@ -93,6 +93,20 @@ fun PlaylistRow(p: YtPlaylist, showAuthor: Boolean = true, onClick: () -> Unit) 
     }
 }
 
+/** YouTube playlists opened lately, as far as they had loaded. Only touched on the main thread. */
+private object OpenPlaylists {
+    class Page(val opened: PlaylistImport.Opened, val videos: List<ChannelVideo>, val next: org.schabi.newpipe.extractor.Page?, val at: Long)
+
+    private val pages = object : LinkedHashMap<String, Page>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Page>?) = size > 8
+    }
+
+    /** The playlist as it was. Older than a quarter of an hour counts only when [keepOld]: coming back to it. */
+    fun get(id: String, keepOld: Boolean): Page? = pages[id]?.takeIf { keepOld || System.currentTimeMillis() - it.at < 15 * 60_000L }
+
+    fun put(id: String, page: Page) { pages[id] = page }
+}
+
 /**
  * A YouTube playlist: its videos, Play all, Pick, and Save. Save makes it one of your own playlists,
  * so you can open it again later without YouTube.
@@ -105,9 +119,13 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val library by app.library.videos.collectAsState()
     val mine by app.playlists.all.collectAsState()
-    var opened by remember(listId) { mutableStateOf<PlaylistImport.Opened?>(null) }
-    var videos by remember(listId) { mutableStateOf<List<ChannelVideo>>(emptyList()) }
-    var next by remember(listId) { mutableStateOf<org.schabi.newpipe.extractor.Page?>(null) }
+    // Back from a video in this playlist: what had loaded shows at once, at the same place, with no
+    // spinner and no second trip to YouTube. A playlist opened fresh after a while is fetched again.
+    var shownBefore by androidx.compose.runtime.saveable.rememberSaveable(listId) { mutableStateOf(false) }
+    val cached = remember(listId) { OpenPlaylists.get(listId, keepOld = shownBefore) }
+    var opened by remember(listId) { mutableStateOf(cached?.opened) }
+    var videos by remember(listId) { mutableStateOf(cached?.videos.orEmpty()) }
+    var next by remember(listId) { mutableStateOf(cached?.next) }
     var error by remember(listId) { mutableStateOf<String?>(null) }
     var busy by remember(listId) { mutableStateOf(false) }
     var aboutOpen by remember(listId) { mutableStateOf(false) }
@@ -132,6 +150,12 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
         runCatching { PlaylistImport.open(app.youtube, listId) }
             .onSuccess { opened = it; videos = it.videos; next = it.next }
             .onFailure { error = "Check your connection. A private playlist cannot be opened." }
+    }
+    // Every page that loads is kept for coming back.
+    LaunchedEffect(opened, videos, next) {
+        val o = opened ?: return@LaunchedEffect
+        shownBefore = true
+        OpenPlaylists.put(listId, OpenPlaylists.Page(o, videos, next, cached?.at ?: System.currentTimeMillis()))
     }
     actionsFor?.let { id -> VideoActionsSheet(id, pending = actionsMeta, onSelect = { picked = listOf(id) }, onDismiss = { actionsFor = null }) }
     val inLibrary = remember(library) { libraryIds(library) }

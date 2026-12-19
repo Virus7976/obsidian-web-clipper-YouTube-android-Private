@@ -79,7 +79,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -820,9 +819,9 @@ fun EditWordsDialog(words: String, onDismiss: () -> Unit, onSave: (String) -> Un
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SheetHeader("Fix the words", subtitle = "Leave it empty to take the words out")
-            OutlinedTextField(
-                value = text, onValueChange = { text = it }, shape = RoundedCornerShape(Radius.tile),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus), maxLines = 4,
+            ObsiField(
+                value = text, onValueChange = { text = it }, label = "Words",
+                modifier = Modifier.focusRequester(focus), singleLine = false, maxLines = 4,
             )
             PillButton("Save", { onSave(text.text) }, enabled = text.text.trim() != words.trim())
         }

@@ -238,8 +238,25 @@ fun HomeScreen(
         }
     }
     // A new search starts at the top, where the search box is, not wherever the list was scrolled to.
+    // Going back to a tab puts you where you were in it, like the tabs in Apple's apps.
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    OnChanged("$tab|$query") { listState.scrollToItem(0) }
+    val tabPlaces = androidx.compose.runtime.saveable.rememberSaveable(saver = TabPlaces.Saver) { TabPlaces() }
+    var placeKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("$tab|$query") }
+    LaunchedEffect(tab, query) {
+        val oldTab = placeKey.substringBefore('|')
+        val oldQuery = placeKey.substringAfter('|')
+        // Back from another screen with the same tab and search: the list keeps its own saved place.
+        if (oldTab == tab && oldQuery == query) return@LaunchedEffect
+        placeKey = "$tab|$query"
+        val back = tabPlaces[tab]
+        if (oldTab != tab && query.isEmpty() && back != null) listState.scrollToItem(back.first, back.second)
+        else listState.scrollToItem(0)
+    }
+    LaunchedEffect(tab) {
+        val here = tab
+        androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (i, o) -> if (query.isEmpty() && page == null && openPlaylist == null) tabPlaces[here] = i to o }
+    }
     var refreshing by remember { mutableStateOf(false) }
     val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
@@ -866,5 +883,31 @@ fun DoneUndoHost(snackbar: androidx.compose.material3.SnackbarHostState) {
         snackbar.currentSnackbarData?.dismiss()
         val r = snackbar.showSnackbar(if (c.done) "Marked as done" else "Marked as not done", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
         if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.undoDone(c)
+    }
+}
+
+/**
+ * Where the list was in each home tab, so going back to a tab lands where you left it. Kept through
+ * another screen on top and through the app being put away; written as "tab=index,offset;...".
+ */
+internal class TabPlaces {
+    private val places = HashMap<String, Pair<Int, Int>>()
+    operator fun get(tab: String): Pair<Int, Int>? = places[tab]
+    operator fun set(tab: String, place: Pair<Int, Int>) { places[tab] = place }
+
+    fun encode(): String = places.entries.joinToString(";") { "${it.key}=${it.value.first},${it.value.second}" }
+
+    companion object {
+        fun decode(text: String): TabPlaces = TabPlaces().apply {
+            text.split(';').forEach { e ->
+                val k = e.substringBefore('=', "")
+                val v = e.substringAfter('=', "").split(',')
+                val i = v.getOrNull(0)?.toIntOrNull()
+                val o = v.getOrNull(1)?.toIntOrNull()
+                if (k.isNotEmpty() && i != null && o != null && i >= 0 && o >= 0) places[k] = i to o
+            }
+        }
+
+        val Saver = androidx.compose.runtime.saveable.Saver<TabPlaces, String>(save = { it.encode() }, restore = { decode(it) })
     }
 }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,6 +32,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import app.obsi.core.ui.SheetHeader
 import app.obsi.core.ui.SmoothSheet
+import app.obsi.core.ui.ObsiField
+import app.obsi.core.ui.awaitOpen
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 
 /**
  * Who made the video, and who put it up when that is someone else. "Change" fixes the author by
@@ -80,15 +86,19 @@ private fun AuthorDialog(current: String, channel: String, onDismiss: () -> Unit
     var name by remember { mutableStateOf(current) }
     var all by remember { mutableStateOf(false) }
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { sheet.awaitOpen(); runCatching { focus.requestFocus() } }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         Column(
             Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(start = 8.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SheetHeader("Who made this?", onBack = onDismiss)
-            OutlinedTextField(
-                name, { name = it }, Modifier.fillMaxWidth().padding(start = 12.dp), singleLine = true,
-                shape = RoundedCornerShape(18.dp), placeholder = { Text("Author") },
+            ObsiField(
+                value = name, onValueChange = { name = it }, label = "Author",
+                modifier = Modifier.padding(start = 12.dp).focusRequester(focus),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (name.isNotBlank()) onSave(name.trim(), all) }),
             )
             if (channel.isNotBlank()) Row(
                 Modifier.fillMaxWidth().padding(start = 12.dp).clickable { all = !all },

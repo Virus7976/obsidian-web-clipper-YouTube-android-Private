@@ -50,6 +50,7 @@ fun UpdatePopUp() {
                 } else Caption("A new version is ready.")
                 Spacer(Modifier.height(Space.m))
                 PillButton("Install", { closed = info.version; app.updates.installFlow(info) })
+                remember(info) { app.updates.dataNote(info) }?.let { Caption(it) }
                 Spacer(Modifier.height(Space.s))
                 PillButton("Not now", { closed = info.version; app.updates.ignore(info) }, tone = PillTone.Quiet)
             }

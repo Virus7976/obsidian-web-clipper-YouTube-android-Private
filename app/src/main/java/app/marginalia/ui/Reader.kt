@@ -184,6 +184,14 @@ import kotlinx.coroutines.withContext
 
 private enum class Status { Loading, Ready, Failed }
 
+/** The transcript of the reader shown last. Only one is kept: a long transcript is big. Main thread only. */
+private object LastTranscript {
+    private var id: String? = null
+    private var data: app.obsi.core.data.TranscriptData? = null
+    fun of(videoId: String): app.obsi.core.data.TranscriptData? = data.takeIf { id == videoId }
+    fun keep(videoId: String, t: app.obsi.core.data.TranscriptData) { id = videoId; data = t }
+}
+
 @Composable
 fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val app = LocalApp.current
@@ -205,8 +213,11 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     DoneUndoHost(snackbar)
 
     // Read from the phone off the main thread: a long transcript is a big file.
-    var transcript by remember(videoId) { mutableStateOf<app.obsi.core.data.TranscriptData?>(null) }
-    var status by remember(videoId) { mutableStateOf(Status.Loading) }
+    // Back from a channel or another page: the words are there at once, with no loading flash.
+    var transcript by remember(videoId) { mutableStateOf(LastTranscript.of(videoId)) }
+    var status by remember(videoId) { mutableStateOf(if (transcript != null) Status.Ready else Status.Loading) }
+    LaunchedEffect(videoId, transcript) { transcript?.let { LastTranscript.keep(videoId, it) } }
+    val fromMemory = remember(videoId) { transcript != null }
     var failure by remember(videoId) { mutableStateOf<String?>(null) }
     /** YouTube could not be reached at all (not "this video has no captions"). */
     var offline by remember(videoId) { mutableStateOf(false) }
@@ -288,6 +299,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     // The player fetches them too when a video starts; both wait for the same answer.
     LaunchedEffect(videoId, retry) {
         if (transcript == null) transcript = withContext(Dispatchers.IO) { app.library.loadTranscript(videoId) }
+        // Shown from memory: the copy on the phone may have changed while you were away (words fixed,
+        // a song's words heard). It replaces the shown one only when it differs.
+        else if (fromMemory && retry == 0) withContext(Dispatchers.IO) { app.library.loadTranscript(videoId) }?.let { if (it != transcript) transcript = it }
         if (transcript != null) status = Status.Ready
         if (transcript != null && video.meta.published.isNotBlank()) {
             // A song whose words were only heard gets one more look; better words replace them here too.
@@ -1013,7 +1027,7 @@ private fun HighlightsSheet(video: SavedVideo, onDismiss: () -> Unit, onJump: (H
                             if (h.text.isNotBlank()) Text(h.text, style = MaterialTheme.typography.bodyMedium)
                             var note by remember(h.id) { mutableStateOf(h.note) }
                             SaveWhenIdle(note, h.note) { n -> change(h) { it.copy(note = n) } }
-                            NoteBox(note, { note = it }, "Add a note")
+                            app.obsi.core.ui.ObsiField(note, { note = it }, label = "Note", placeholder = "Add a note", singleLine = false)
                             if (h.tags.isNotEmpty()) Text(
                                 h.tags.joinToString(" ") { "#$it" }, style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1038,28 +1052,6 @@ internal fun SaveWhenIdle(text: String, saved: String, onSave: (String) -> Unit)
     val stored by androidx.compose.runtime.rememberUpdatedState(saved)
     val save by androidx.compose.runtime.rememberUpdatedState(onSave)
     DisposableEffect(Unit) { onDispose { if (latest != stored) save(latest) } }
-}
-
-/** A filled note box, the same look as the note field under a highlight. Grows with what you write. */
-@Composable
-private fun NoteBox(value: String, onChange: (String) -> Unit, placeholder: String) {
-    val scheme = MaterialTheme.colorScheme
-    androidx.compose.foundation.text.BasicTextField(
-        value = value, onValueChange = onChange,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-        cursorBrush = androidx.compose.ui.graphics.SolidColor(scheme.primary),
-        modifier = Modifier.fillMaxWidth(),
-        decorationBox = { inner ->
-            Box(
-                Modifier.fillMaxWidth().heightIn(min = 44.dp).background(scheme.surfaceContainerHighest, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = scheme.outline)
-                inner()
-            }
-        },
-    )
 }
 
 /** Search box for the transcript in front of you. Shows how many matches and steps between them. */
