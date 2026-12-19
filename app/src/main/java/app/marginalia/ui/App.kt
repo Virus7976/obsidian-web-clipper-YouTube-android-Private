@@ -227,32 +227,7 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
             val spring = LocalSpring.current
 
             // Self-healing: when a new release is found (for example a playback fix), say so right away.
-            val update by app.updates.state.collectAsState()
-            var later by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
-            // A skipped version does not pop up. Settings still shows it.
-            (update as? app.obsi.core.update.UpdateState.Available)?.takeIf { !it.skipped }?.info?.let { info ->
-                if (later != info.version) {
-                    androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { later = info.version },
-                        title = { androidx.compose.material3.Text("Update ready: ${info.version}") },
-                        text = {
-                            androidx.compose.material3.Text(
-                                info.notes.trim().ifBlank { "A new version is ready." }.take(500),
-                            )
-                        },
-                        confirmButton = {
-                            androidx.compose.material3.TextButton(onClick = { later = info.version; app.updates.installFlow(info) }) {
-                                androidx.compose.material3.Text("Install")
-                            }
-                        },
-                        dismissButton = {
-                            androidx.compose.material3.TextButton(onClick = { later = info.version }) {
-                                androidx.compose.material3.Text("Later")
-                            }
-                        },
-                    )
-                }
-            }
+            UpdatePopUp()
 
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 AnimatedContent(
