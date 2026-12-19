@@ -86,9 +86,6 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
     /** Set when the media notification was tapped. The app opens the playing video and clears it. */
     val openNowPlaying = kotlinx.coroutines.flow.MutableStateFlow(false)
 
-    /** A video whose new note needs your details before it saves. The app shows the save sheet for it. */
-    val askSave = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
-
     /** True while the app is on screen. */
     @Volatile var inForeground = false
 
@@ -453,10 +450,10 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
      * the first runs waits for the same answer. Returns null when it is known already (nothing to fetch).
      * Throws when YouTube could not be read.
      */
-    suspend fun fetchVideo(id: String, force: Boolean = false): app.marginalia.data.FetchResult? {
+    suspend fun fetchVideo(id: String, force: Boolean = false, bulk: Boolean = false): app.marginalia.data.FetchResult? {
         val v = library.get(id) ?: return null
         val again = library.hasTranscript(id) && heardOnly(id)
-        if (!force && v.meta.published.isNotBlank() && library.hasTranscript(id) && !again) { findAuthorSoon(id); return null }
+        if (!force && v.meta.published.isNotBlank() && library.hasTranscript(id) && !again) { if (!bulk) findAuthorSoon(id); return null }
         val job = fetching.computeIfAbsent(id) {
             appScope.async(kotlinx.coroutines.Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
@@ -483,8 +480,10 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
                     r.transcript?.let { library.saveTranscript(id, it) }
                     // A song with no captions and no lyrics anywhere: listen to it, when a transcript service is set up.
                     // A song whose old words were only heard, with nothing better online: listen again, the better way.
-                    if (r.transcript == null && (again || app.obsi.core.data.Lyrics.looksLikeMusic(r.meta.title, r.meta.channel, r.meta.description))) listenForWords(id, force = again)
-                    findAuthorSoon(id)
+                    // Many videos at once (saving a playlist for offline) do only the cheap part: no listening, no
+                    // author lookups, no AI. Those come when you open the video.
+                    if (!bulk && r.transcript == null && (again || app.obsi.core.data.Lyrics.looksLikeMusic(r.meta.title, r.meta.channel, r.meta.description))) listenForWords(id, force = again)
+                    if (!bulk) findAuthorSoon(id)
                     r
                 } finally { fetching.remove(id) }
             }
@@ -536,14 +535,17 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         }
     }
 
-    /** Gets the words (transcript or lyrics) and the author of each video, one after another, in the background. */
+    /**
+     * Gets the words of each video, one after another, in the background: for videos saved for offline, so
+     * they read offline too. Only the words: the author and anything that needs AI wait until you open one.
+     */
     fun fetchAllLater(ids: List<String>) {
         if (ids.isEmpty()) return
         appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             for (id in ids.distinct()) {
                 if (library.get(id) == null) continue
-                if (library.hasTranscript(id) && library.get(id)?.meta?.published?.isNotBlank() == true) { findAuthorSoon(id); continue }
-                runCatching { fetchVideo(id) }
+                if (library.hasTranscript(id) && library.get(id)?.meta?.published?.isNotBlank() == true) continue
+                runCatching { fetchVideo(id, bulk = true) }
                 kotlinx.coroutines.delay(1_500)
             }
         }
@@ -574,8 +576,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         val now = System.currentTimeMillis()
         library.upsertAll(r.videos.distinctBy { it.id }.filter { library.get(it.id) == null }.map { app.marginalia.data.SavedVideo(meta = it, playlistId = pid, addedAt = now) })
         playlists.put(app.obsi.core.data.Playlist(pid, r.title, listId, r.videos.map { it.id }, now))
-        // The words of every video come now, as when you open one: transcripts, or lyrics for songs.
-        fetchAllLater(r.videos.map { it.id })
+        // Nothing is fetched per video now: the words come when you open one, or save it for offline.
         return pid
     }
 

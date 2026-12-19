@@ -42,7 +42,6 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra(ObsiMovies.EXTRA_MOVIE)?.let { ObsiMovies.openRequest.value = it; intent.removeExtra(ObsiMovies.EXTRA_MOVIE) }
         if (intent?.getBooleanExtra(ReviewReminder.EXTRA_REVIEW, false) == true) app.openReview.value = true
         if (intent?.getBooleanExtra(EXTRA_NOW_PLAYING, false) == true) app.openNowPlaying.value = true
-        intent?.getStringExtra(SaveAsk.EXTRA_SAVE)?.let { app.askSave.value = it }
         setContent {
             AppRoot(app, incoming) { incoming = null }
         }
@@ -58,8 +57,6 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val app = application as MarginaliaApp
         app.inForeground = true
-        // The sheet is about to show, so the notification has done its job.
-        if (app.askSave.value != null) SaveAsk.clear(app)
     }
 
     override fun onStop() {
@@ -73,7 +70,6 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (intent.getBooleanExtra(ReviewReminder.EXTRA_REVIEW, false)) (application as MarginaliaApp).openReview.value = true
         if (intent.getBooleanExtra(EXTRA_NOW_PLAYING, false)) (application as MarginaliaApp).openNowPlaying.value = true
-        intent.getStringExtra(SaveAsk.EXTRA_SAVE)?.let { (application as MarginaliaApp).askSave.value = it }
         linkFrom(intent)?.let { incoming = it }
         openFrom(intent)
         WidgetActions.take(intent)
