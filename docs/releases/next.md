@@ -42,3 +42,4 @@
 - Settings › Updates uses the same parts as the rest of Settings, and release notes show as proper text.
 - What's new shows its heading once.
 - The Now playing widget stops redrawing while the screen is off and catches up the moment it comes on.
+- Settings › Updates shows an Install button when Android waits for you to approve an update.
