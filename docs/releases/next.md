@@ -147,3 +147,10 @@
 - Swipe the tab bar sideways to go to the next Obsi app, or back to the one before.
 - With no other Obsi app on the phone, the tab bar works the same as before.
 - Settings › Your Obsi apps says how to switch from the tab bar.
+- Movie notes are now made and saved exactly like your video notes: the same properties (obsi_id, type, app, highlights, updated, your always-on tags), the same quote blocks and the same merge, so Clips reads film quotes with their note, tags and context like any other highlight.
+- Movie quotes get AI context too, from the subtitles, about an hour after you end the movie. It goes into the note in its own context box under your note, as it does for videos.
+- A movie note that could not be written (vault folder lost) now waits with your other notes ("2 notes waiting") and is tried again, instead of being lost.
+- You can move or rename a movie note in Obsidian: the app still finds it and adds to it. The note name and folder settings now apply to new notes.
+- Movie notes from older versions are converted in place the first time they are saved: no second copy, and your own words stay.
+- Saving, changing or deleting a quote reaches the note through the same "Save by itself" and "Keep clipped notes up to date" settings as videos.
+- One note per film (per episode for a series): a rewatch, however much later, writes into the same note. Quotes from every watch sit together in movie order, the same line saved twice is one quote, and the note lists every day you watched it.
