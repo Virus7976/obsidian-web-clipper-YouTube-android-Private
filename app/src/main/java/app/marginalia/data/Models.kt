@@ -113,13 +113,32 @@ data class SavedVideo(
 /** The ids of the videos in the main library. Use it for every "In your library" label and filter. */
 fun libraryIds(videos: List<SavedVideo>): Set<String> = videos.asSequence().filter { it.inLibrary }.map { it.meta.id }.toSet()
 
-/** The videos another phone gets. Queue-only videos stay on this phone. */
-fun syncedVideos(videos: List<SavedVideo>): List<SavedVideo> = videos.filter { !SavedVideo.held(it.playlistId) }
+/**
+ * The videos another phone gets. Queue-only videos stay on this phone. The description and chapters stay
+ * too: YouTube gives them again when the video is opened there, and they were most of the sync file, which
+ * is written into the vault on every change.
+ */
+fun syncedVideos(videos: List<SavedVideo>): List<SavedVideo> = videos.mapNotNull { v ->
+    if (SavedVideo.held(v.playlistId)) null else forSync(v)
+}
+
+/** [v] without what YouTube gives again: the description and chapters. */
+fun forSync(v: SavedVideo): SavedVideo =
+    if (v.meta.description.isEmpty() && v.chapters.isEmpty()) v else v.copy(meta = v.meta.copy(description = ""), chapters = emptyList())
+
+/** [v] with the description and chapters of [had] when it came without them, as [syncedVideos] sends it. */
+fun withLocalExtras(v: SavedVideo, had: SavedVideo?): SavedVideo {
+    if (had == null) return v
+    val desc = v.meta.description.ifEmpty { had.meta.description }
+    val chapters = v.chapters.ifEmpty { had.chapters }
+    return if (desc === v.meta.description && chapters === v.chapters) v else v.copy(meta = v.meta.copy(description = desc), chapters = chapters)
+}
 
 /** Another phone's library, plus this phone's queue-only videos it does not know about. */
 fun mergeSynced(incoming: List<SavedVideo>, local: List<SavedVideo>): List<SavedVideo> {
     val ids = incoming.mapTo(HashSet()) { it.meta.id }
-    return incoming + local.filter { SavedVideo.held(it.playlistId) && it.meta.id !in ids }
+    val byId = local.associateBy { it.meta.id }
+    return incoming.map { withLocalExtras(it, byId[it.meta.id]) } + local.filter { SavedVideo.held(it.playlistId) && it.meta.id !in ids }
 }
 
 /** How long a removal mark of a highlight is kept: long after every phone has synced it. */
@@ -154,7 +173,7 @@ fun combineSynced(newer: SavedVideo, older: SavedVideo): SavedVideo {
     val highlights = if (onlyOlder.isEmpty()) kept else (kept + onlyOlder).sortedWith(compareBy({ it.startSec }, { it.id }))
     val place = if (older.playedAt > newer.playedAt) older else newer
     val clip = if (older.clippedAt > newer.clippedAt) older else newer
-    return newer.copy(
+    return withLocalExtras(newer, older).copy(
         highlights = highlights,
         goneHighlights = gone,
         positionSec = place.positionSec,

@@ -1027,7 +1027,8 @@ private fun HighlightsSheet(video: SavedVideo, onDismiss: () -> Unit, onJump: (H
                             }
                             if (h.text.isNotBlank()) Text(h.text, style = MaterialTheme.typography.bodyMedium)
                             var note by remember(h.id) { mutableStateOf(h.note) }
-                            SaveWhenIdle(note, h.note) { n -> change(h) { it.copy(note = n) } }
+                            // A note being typed is written a moment after the last pause, once, not at each pause.
+                            SaveWhenIdle(note, h.note) { n -> app.library.editSoon(video.meta.id) { v -> v.copy(highlights = v.highlights.map { if (it.id == h.id) it.copy(note = n) else it }) } }
                             ObsiField(note, { note = it }, label = "Note", placeholder = "Add a note", singleLine = false)
                             if (h.tags.isNotEmpty()) Text(
                                 h.tags.joinToString(" ") { "#$it" }, style = MaterialTheme.typography.labelMedium,

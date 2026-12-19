@@ -432,7 +432,7 @@ private fun CategoryTagsCard(v: SavedVideo, videos: List<SavedVideo>) {
         FieldBlock("Category") {
             // Saved when typing stops, not on every letter: each save rewrites the whole library.
             PillField(cat, { cat = it }, "For example: Learning")
-            SaveWhenIdle(cat.trim(), v.category) { c -> app.library.edit(videoId) { x -> x.copy(category = c) } }
+            SaveWhenIdle(cat.trim(), v.category) { c -> app.library.editSoon(videoId) { x -> x.copy(category = c) } }
             val catSuggestions = suggestFor(everyCategory, cat)
             if (catSuggestions.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

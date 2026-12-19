@@ -40,14 +40,70 @@ class Library(private val context: Context) :
     val whenRead: kotlinx.coroutines.flow.Flow<List<SavedVideo>> =
         kotlinx.coroutines.flow.combine(_state, _loaded) { v, ok -> if (ok) v else null }.filterNotNull()
 
+    /**
+     * The playing place of each video, in its own small file (see PlaceStore). The player saves the place
+     * every 45 seconds; that used to rewrite the whole library and its backup copy each time.
+     */
+    private val places = PlaceStore(File(context.filesDir, "positions.json"))
+
+    /** Changes made before the file was read. They are put in, in order, once it has been. */
+    private val early = ArrayList<(List<SavedVideo>) -> List<SavedVideo>>()
+
+    override val soonMillis: Long = 2_000L
+
     init {
         Thread({
-            try { runCatching { readOrNull() }.getOrNull()?.let { _state.value = it } }
-            finally { ready.countDown(); _loaded.value = true }
+            try {
+                val read = runCatching { readOrNull() }.getOrNull()
+                val saved = runCatching { places.all() }.getOrDefault(emptyMap())
+                var list = PlaceStore.mergeInto(read.orEmpty(), saved, { it.meta.id }, { it.playedAt }) { v, p -> v.copy(positionSec = p.sec, playedAt = p.at) }
+                val changed = synchronized(early) {
+                    early.forEach { change -> list = change(list) }
+                    _state.value = list
+                    _loaded.value = true
+                    early.isNotEmpty().also { early.clear() }
+                }
+                if (changed) persist(_state.value)
+                // Places the library file already has, or of videos no longer in it, are not needed twice.
+                val inFile = read.orEmpty().associateBy { it.meta.id }
+                places.prune { id, p -> inFile[id]?.let { p.at > it.playedAt } ?: (id in index()) }
+            } finally {
+                ready.countDown()
+                synchronized(early) { _loaded.value = true }
+            }
         }, "library-read").start()
+        // The last place and the last few edits reach the file when the app leaves the screen.
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+                override fun onStop(owner: androidx.lifecycle.LifecycleOwner) { flushNow(); places.flushNow() }
+            })
+        }
     }
 
     private fun waitRead() = ready.await()
+
+    /**
+     * Changes the list. Before the file has been read the change waits and is put in after, so a tap on
+     * the main thread never waits for a big library to load, and nothing is saved over the unread file.
+     * [soon] writes a moment later, for edits that come often (a note being typed).
+     */
+    private fun change(soon: Boolean = false, block: (List<SavedVideo>) -> List<SavedVideo>) {
+        synchronized(early) { if (!_loaded.value) { early += block; return } }
+        _state.update(block)
+        if (soon) persistSoon(_state.value) else persist(_state.value)
+    }
+
+    /**
+     * The video's playing place. Kept in memory and in the small place file; the library file takes it with
+     * its next real change. Nothing that watches highlights is woken by this.
+     */
+    fun setPlace(id: String, sec: Double, at: Long = System.currentTimeMillis()) {
+        places.put(id, sec, at)
+        synchronized(early) {
+            if (!_loaded.value) return // The place file is merged in when the library is read.
+        }
+        _state.update { list -> list.map { if (it.meta.id == id) it.copy(positionSec = sec, playedAt = at) else it } }
+    }
 
     /** The whole list, once the file has been read. Use this, not videos.value, outside the screens. */
     fun list(): List<SavedVideo> { waitRead(); return _state.value }
@@ -72,21 +128,13 @@ class Library(private val context: Context) :
     fun get(id: String): SavedVideo? { waitRead(); return index()[id] }
 
     /** Puts in the whole list at once (another device's changes). */
-    fun replaceAll(list: List<SavedVideo>) {
-        waitRead()
-        _state.value = list
-        persist(list)
-    }
+    fun replaceAll(list: List<SavedVideo>) = change { list }
 
-    fun upsert(video: SavedVideo) {
-        waitRead()
-        _state.update { list ->
-            val now = System.currentTimeMillis()
-            val old = list.firstOrNull { it.meta.id == video.meta.id }
-            val without = list.filterNot { it.meta.id == video.meta.id }
-            listOf(withGoneMarks(old, video, now).keptIfUsed().copy(updatedAt = now)) + without
-        }
-        persist(_state.value)
+    fun upsert(video: SavedVideo) = change { list ->
+        val now = System.currentTimeMillis()
+        val old = list.firstOrNull { it.meta.id == video.meta.id }
+        val without = list.filterNot { it.meta.id == video.meta.id }
+        listOf(withGoneMarks(old, video, now).keptIfUsed().copy(updatedAt = now)) + without
     }
 
     /**
@@ -95,24 +143,32 @@ class Library(private val context: Context) :
      */
     fun upsertAll(videos: List<SavedVideo>) {
         if (videos.isEmpty()) return
-        waitRead()
         val now = System.currentTimeMillis()
-        _state.update { list -> upsertedAll(list, videos, now) }
-        persist(_state.value)
+        change { list -> upsertedAll(list, videos, now) }
     }
 
     /** Change one video in place without moving it to the top. */
-    fun edit(id: String, block: (SavedVideo) -> SavedVideo) {
-        waitRead()
+    fun edit(id: String, block: (SavedVideo) -> SavedVideo) = edited(id, false, block)
+
+    /**
+     * Like [edit], written a moment later: many edits in a row (a note being typed) make one write.
+     * What waits is written when the app leaves the screen.
+     */
+    fun editSoon(id: String, block: (SavedVideo) -> SavedVideo) = edited(id, true, block)
+
+    private fun edited(id: String, soon: Boolean, block: (SavedVideo) -> SavedVideo) {
         val now = System.currentTimeMillis()
-        _state.update { list -> list.map { if (it.meta.id == id) withGoneMarks(it, block(it), now).keptIfUsed() else it } }
-        persist(_state.value)
+        change(soon) { list -> list.map { v ->
+            if (v.meta.id != id) return@map v
+            val new = withGoneMarks(v, block(v), now).keptIfUsed()
+            // The place was set by an edit: an older one in the place file must not come back.
+            if (new.positionSec != v.positionSec) places.drop(id)
+            new
+        } }
     }
 
     fun remove(id: String) {
-        waitRead()
-        _state.update { list -> list.filterNot { it.meta.id == id } }
-        persist(_state.value)
+        change { list -> list.filterNot { it.meta.id == id } }
         File(transcriptDir(), "$id.json").delete()
     }
 
@@ -125,7 +181,8 @@ class Library(private val context: Context) :
 
     fun saveTranscript(id: String, data: TranscriptData) {
         runCatching {
-            File(transcriptDir(), "$id.json").writeText(storeJson.encodeToString(TranscriptData.serializer(), data))
+            // Written whole or not at all: a phone that dies mid-write never leaves half a transcript.
+            StoreFiles.writeAtomic(File(transcriptDir(), "$id.json"), storeJson.encodeToString(TranscriptData.serializer(), data))
         }
     }
 

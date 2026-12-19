@@ -279,7 +279,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
             first = { id -> autoClip(id, quiet = true) },
             waitingFile = java.io.File(filesDir, "notes-waiting.json"),
         )
-        player.onPosition = { id, sec -> library.edit(id) { it.copy(positionSec = sec, playedAt = System.currentTimeMillis()) } }
+        // The place goes to its own small file, not into the whole library each time. See Library.setPlace.
+        player.onPosition = { id, sec -> library.setPlace(id, sec) }
         // Played to the end once more: the watch count goes up.
         player.onReadThrough = { id -> library.edit(id) { it.copy(reads = it.reads + 1) } }
         // Each video that starts gets its transcript at once, so Highlight on the notification works
@@ -296,10 +297,14 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
             }
         }
 
-        // Time spent, for the shared stats: counted while something plays, in the app or in the background.
+        // Time spent, for the shared stats: counted from when it starts playing to when it stops, in the app or in
+        // the background. Nothing wakes every 15 seconds any more; the time is written on pause and every few minutes.
         appScope.launch {
-            val log = app.obsi.core.data.Activity.log(this@MarginaliaApp)
-            while (true) { kotlinx.coroutines.delay(15_000); player.state.value.let { p -> if (p.playing) log.addTime(15, if (app.obsi.core.lock.PrivateMarks.isPrivate("video", p.videoId.orEmpty())) "" else p.title) } }
+            val key = Any()
+            player.state.map { p -> p.playing to (if (app.obsi.core.lock.PrivateMarks.isPrivate("video", p.videoId.orEmpty())) "" else p.title) }
+                .distinctUntilChanged().collect { (playing, title) ->
+                    if (playing) app.obsi.core.data.TimeCount.begin(this@MarginaliaApp, key, title) else app.obsi.core.data.TimeCount.end(key)
+                }
         }
         // The reminder alarm follows the settings.
         appScope.launch {
