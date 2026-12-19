@@ -94,7 +94,7 @@
     "name": "Default",
     "behavior": "create",
     "noteNameFormat": "{{title}}",
-    "path": "Clippings",
+    "path": "Obsi/ObsiTube",
     "noteContentFormat": "{{content}}",
     "context": "",
     "properties": [
@@ -141,7 +141,7 @@
     "name": "Big Idea",
     "behavior": "create",
     "noteNameFormat": "{{title}}",
-    "path": "Clippings",
+    "path": "Obsi/ObsiTube",
     "noteContentFormat": "{{content}}\n\n[[{{date|date:\"YYYY-MM-DD\"}}]]",
     "properties": [
       {
@@ -176,14 +176,11 @@
       }
     ],
     "triggers": [],
-    "context": "",
-    "vault": "Liam's Git Vault"
+    "context": ""
   },
   "template_list": [
     "17917187268313zuwbqrlw",
     "17706624967972mb648x4n"
   ],
-  "vaults": [
-    "Liam's Git Vault"
-  ]
+  "vaults": []
 }
