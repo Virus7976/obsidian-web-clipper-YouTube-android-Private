@@ -1,0 +1,2 @@
+- Edit this watch and Log a watch look like the rest of the film page: the same rows, a quiet Delete row, no capital headings.
+- Sheet headings are no longer in capitals, like "When" on Mark quotes.
