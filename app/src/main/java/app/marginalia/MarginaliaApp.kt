@@ -106,12 +106,12 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         app.obsi.core.share.SharedSetup.source = { app.obsi.core.share.SharedSetup.of(settings.value) }
         app.obsi.core.share.SharedStyle.source = { app.obsi.core.share.ObsiStyle.of(settings.value) }
         app.obsi.core.share.SharedSettings.source = { settings.value }
-        app.obsi.core.share.SharedReview.due = { settings.state.value.let { st -> reviews.today(library.videos.value, st.reviewNewPerDay, st.reviewMaxPerDay) }.map { shared(it.item, it.highlight) } }
+        app.obsi.core.share.SharedReview.due = { settings.state.value.let { st -> reviews.today(library.list(), st.reviewNewPerDay, st.reviewMaxPerDay) }.map { shared(it.item, it.highlight) } }
         app.obsi.core.share.SharedReview.act = { key, action -> reviews.act(key, action) }
         app.obsi.core.share.SharedSearch.source = { q ->
-            app.marginalia.data.LibrarySearch.search(q, library.videos.value, playlists.all.value, subscriptions.all.value).mapNotNull { h ->
+            app.marginalia.data.LibrarySearch.search(q, library.list(), playlists.all.value, subscriptions.all.value).mapNotNull { h ->
                 when (h.kind) { app.marginalia.data.HitKind.Video -> hitFor(h, "item"); app.marginalia.data.HitKind.Highlight -> hitFor(h, "highlight"); else -> null }
-            } + runCatching { textIndex.search(q, library.videos.value.map { app.obsi.core.data.TextIndex.Item(it.meta.id, false) }, perItem = 2, limit = 20) }.getOrDefault(emptyList()).mapNotNull { f ->
+            } + runCatching { textIndex.search(q, library.list().map { app.obsi.core.data.TextIndex.Item(it.meta.id, false) }, perItem = 2, limit = 20) }.getOrDefault(emptyList()).mapNotNull { f ->
                 val v = library.get(f.id) ?: return@mapNotNull null
                 app.obsi.core.share.SharedHit(app.obsi.core.ObsiApp.Tube, "text", v.meta.title, "", f.snippet, f.id, f.at.toString(), 30.0)
             }
@@ -132,9 +132,9 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         // Queue-only videos stay on this phone: another phone neither gets them nor deletes them.
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection(
             "library", app.marginalia.data.SavedVideo.serializer(), { it.meta.id },
-            { app.marginalia.data.syncedVideos(library.videos.value) },
-            { library.replaceAll(app.marginalia.data.mergeSynced(it, library.videos.value)) },
-            library.videos.map { app.marginalia.data.syncedVideos(it) }.distinctUntilChanged(),
+            { app.marginalia.data.syncedVideos(library.list()) },
+            { library.replaceAll(app.marginalia.data.mergeSynced(it, library.list())) },
+            library.whenRead.map { app.marginalia.data.syncedVideos(it) }.distinctUntilChanged(),
             // A highlight made on one phone is kept when another phone played the video later.
             combine = { newer, older -> app.marginalia.data.combineSynced(newer, older) },
             quiet = { app.marginalia.data.quietForSync(it) },
@@ -147,7 +147,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         app.obsi.core.ai.WordNotes.start(this)
         // The book web: context and links for every highlight, made by AI once you are done. Settings > AI.
         app.obsi.core.ai.HighlightContext.host = object : app.obsi.core.ai.HighlightContext.Host {
-            override fun items() = library.videos.value.filter { it.highlights.isNotEmpty() }.map { v ->
+            override fun items() = library.list().filter { it.highlights.isNotEmpty() }.map { v ->
                 app.obsi.core.ai.HighlightContext.Item(v.meta.id, v.meta.title, v.meta.author, "video", v.highlights, done = v.done, opened = v.playedAt)
             }
             override fun doc(itemId: String): app.obsi.core.data.TranscriptDoc? {
@@ -182,7 +182,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
                     runCatching { app.marginalia.obsidian.AutoClip.run(this@MarginaliaApp, itemId, onlyExisting = true) }
                 }
             }
-            override fun knownTags() = library.videos.value.flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+            override fun knownTags() = library.list().flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
         }
         app.obsi.core.ai.HighlightContext.start(this, library.videos)
         app.obsi.core.ui.Dictionary.start(this)
@@ -230,7 +230,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         // Save by itself at the first highlight, and keep clipped notes up to date. See NoteKeeper.
         app.obsi.core.data.NoteKeeper.watch(
             appScope,
-            library.videos.map { l -> l.map { app.obsi.core.data.NoteKeeper.Item(it.meta.id, it.highlights, it.clippedAt) } },
+            library.whenRead.map { l -> l.map { app.obsi.core.data.NoteKeeper.Item(it.meta.id, it.highlights, it.clippedAt) } },
             { settings.value },
             update = { id -> runCatching { app.marginalia.obsidian.AutoClip.run(this@MarginaliaApp, id, onlyExisting = true) } },
             first = { id -> autoClip(id) },
@@ -432,7 +432,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         val playing = player.state.value.videoId
         // Just added: "Play all" opens the first one a moment after it queues the rest.
         val fresh = System.currentTimeMillis() - 30_000
-        library.videos.value.filter { it.playlistId == app.marginalia.data.SavedVideo.QUEUE_ONLY && it.meta.id !in queued && it.meta.id != playing && it.addedAt < fresh }
+        library.list().filter { it.playlistId == app.marginalia.data.SavedVideo.QUEUE_ONLY && it.meta.id !in queued && it.meta.id != playing && it.addedAt < fresh }
             .forEach { library.remove(it.meta.id) }
     }
 
@@ -524,7 +524,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         val name = author.trim().ifBlank { channel }
         app.obsi.core.data.ChannelAuthors.set(this, channel, if (wholeChannel) name else null)
         library.edit(id) { it.copy(meta = withAuthor(it.meta, name, app.obsi.core.data.RealAuthor.From.You.id, it.meta.original, "")) }
-        if (wholeChannel) library.videos.value.filter { it.meta.uploader == channel && it.meta.id != id && it.meta.authorFrom != app.obsi.core.data.RealAuthor.From.You.id }
+        if (wholeChannel) library.list().filter { it.meta.uploader == channel && it.meta.id != id && it.meta.authorFrom != app.obsi.core.data.RealAuthor.From.You.id }
             .forEach { o -> library.edit(o.meta.id) { it.copy(meta = withAuthor(it.meta, name, app.obsi.core.data.RealAuthor.From.Rule.id, it.meta.original, "")) } }
     }
 
@@ -609,7 +609,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
 
     /** First launch: load the clipper templates that ship inside the app. */
     override fun sampleVariables(s: app.obsi.core.data.AppSettings): Map<String, String> {
-        val v = library.videos.value.maxByOrNull { maxOf(it.playedAt, it.updatedAt) } ?: return emptyMap()
+        val v = library.list().maxByOrNull { maxOf(it.playedAt, it.updatedAt) } ?: return emptyMap()
         val lines = library.loadTranscript(v.meta.id)?.let { YouTube.toLines(it.cues, s.lineLength, v.chapters) }.orEmpty()
         return app.marginalia.obsidian.NoteBuilder.variables(v, lines, s)
     }
@@ -619,12 +619,12 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
     // ---------- the home-screen widgets (the work is in obsi-core) ----------
 
     /** The videos Home lists under "Pick up where you left off", the one playing too. */
-    override suspend fun recent(context: android.content.Context, n: Int) = library.videos.value
+    override suspend fun recent(context: android.content.Context, n: Int) = library.list()
         .filter { !it.done && it.positionSec > 5 && it.resumeSec > 0.0 }
         .sortedByDescending { maxOf(it.playedAt, it.updatedAt) }.take(n)
         .map { ContinueText.timed(it.meta.id, it.meta.title, it.positionSec, it.meta.durationSec.toDouble()) }
 
-    override fun reviewDeck() = reviews.widgetDeck(library.videos.value) { it.meta.title }
+    override fun reviewDeck() = reviews.widgetDeck(library.list()) { it.meta.title }
 
     // ---------- the shared player's service and lock screen ----------
 
@@ -637,7 +637,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
 
     /** The widget's Play, a headset or the media card after Android closed the app: the last video you played, from its place. */
     override fun resumeItem(): PlayerHost.Upcoming? =
-        library.videos.value.filter { it.playedAt > 0 }.maxByOrNull { it.playedAt }
+        library.list().filter { it.playedAt > 0 }.maxByOrNull { it.playedAt }
             ?.let { PlayerHost.Upcoming(it.meta.id, it.meta.title, it.meta.author, it.resumeSec) }
 
     override fun nowPlayingIntent(context: android.content.Context): android.content.Intent =
@@ -658,7 +658,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
     )
 
     private fun sharedHighlights(): List<app.obsi.core.share.SharedHighlight> =
-        library.videos.value.flatMap { v -> v.highlights.map { h -> shared(v, h) } }
+        library.list().flatMap { v -> v.highlights.map { h -> shared(v, h) } }
 
     private fun shared(v: app.marginalia.data.SavedVideo, h: app.obsi.core.data.Highlight) = app.obsi.core.share.SharedHighlight(
         app = app.obsi.core.ObsiApp.Tube, itemId = v.meta.id, itemTitle = v.meta.title, text = h.text, note = h.note,

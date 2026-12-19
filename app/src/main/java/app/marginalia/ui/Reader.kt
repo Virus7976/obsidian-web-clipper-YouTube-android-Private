@@ -193,8 +193,10 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val settings by app.settings.state.collectAsState()
     val videos by app.library.videos.collectAsState()
     val video = videos.firstOrNull { it.meta.id == videoId }
+    val libraryRead by app.library.loaded.collectAsState()
     if (video == null) {
-        LaunchedEffect(Unit) { onBack() }
+        // Opened at a cold start (a notification, a widget) before the library is read: wait for it.
+        if (libraryRead) LaunchedEffect(Unit) { onBack() }
         return
     }
     val ps = app.player.state.collectAsState()
@@ -666,7 +668,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             // Tags and links come from the vault you save to.
             val noteVault = settings.linkedVault(settings.vault) ?: settings.vaultFolders.keys.firstOrNull()
             val tagPool = remember(editingId, noteVault) {
-                app.library.videos.value.flatMap { v -> v.highlights.flatMap { it.tags } }
+                app.library.list().flatMap { v -> v.highlights.flatMap { it.tags } }
                     .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } +
                     (noteVault?.let { app.vaults.indexes.value[it]?.tags?.keys }.orEmpty())
             }

@@ -143,6 +143,8 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val settings by app.settings.state.collectAsState()
     val videos by app.library.videos.collectAsState()
+    val libraryRead by app.library.loaded.collectAsState()
+    val playedAtById = remember(videos) { videos.associate { it.meta.id to it.playedAt } }
     val movieList by ObsiMovies.store(ctx).movies.collectAsState()
     // Films kept in Reel: with any, the Movies row shows even before you mark a quote.
     val reelTitles by ReelLibrary.titles.collectAsState()
@@ -395,7 +397,7 @@ fun HomeScreen(
             }
             if (browsing && playlists.isNotEmpty()) {
                 // The top level only: a folder is one card, and opens the Playlists page inside it.
-                val top = PlaylistTree.sorted(playlists, PlaylistTree.children(playlists, ""), settings.playlistSort) { id -> app.library.get(id)?.playedAt ?: 0L }
+                val top = PlaylistTree.sorted(playlists, PlaylistTree.children(playlists, ""), settings.playlistSort) { id -> playedAtById[id] ?: 0L }
                 item("pl-label") { SectionHeader("Playlists", PlaylistTree.lists(playlists).size, limit = 3) { plUi.folder = ""; page = "playlists" } }
                 items(top.take(3), key = { "pc" + it.id }) { p ->
                     PlaylistLine(p, videos, if (p.folder) PlaylistTree.countLabel(playlists, p.id) else null, onLongClick = { plUi.optionsFor = p.id }) {
@@ -446,7 +448,10 @@ fun HomeScreen(
                 val shownAll = libraryVideos.filter { (everything || allVideos || !it.pinned) && (!settings.hideDone || !it.done) && filter.matches(it, savedAudio) && it.matchesQuery(query) }.sortedBy(settings.librarySort, settings.librarySortReversed)
                 val shown = if (allVideos || searching) shownAll else shownAll.take(5)
                 val more: (String) -> Unit = { actionsInPlaylist = false; actionsFor = it }
-                if (libraryVideos.isEmpty()) {
+                // Until the library file is read, nothing: not the "add your first video" page.
+                if (libraryVideos.isEmpty() && !libraryRead) {
+                    item("reading") { Spacer(Modifier.height(1.dp)) }
+                } else if (libraryVideos.isEmpty()) {
                     item("empty") { EmptyShelf(onAdd = { addInitial = null; addOpen = true }, onLinkVault = if (!VaultNotes.hasVault(settings)) onSettings else null) }
                 } else if (shown.isEmpty() && !searching && libraryVideos.all { it.pinned } && !filter.active) {
                     item("all-pinned") { Text("Everything here is pinned. Tap See all above.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }

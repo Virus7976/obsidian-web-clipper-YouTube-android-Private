@@ -96,8 +96,16 @@ class Subscriptions(context: Context) : JsonFileStore<List<Channel>>(File(contex
 class FeedStore(context: Context, private val subs: Subscriptions, private val yt: YouTube) :
     JsonFileStore<FeedState>(File(context.filesDir, "feed.json")) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val _state = MutableStateFlow(readOrNull() ?: FeedState())
+    // Read off the main thread, so a long feed does not hold up the app's start. Changes wait for it.
+    private val ready = java.util.concurrent.CountDownLatch(1)
+    private val _state = MutableStateFlow(FeedState())
     val state: StateFlow<FeedState> = _state.asStateFlow()
+
+    init {
+        Thread({
+            try { runCatching { readOrNull() }.getOrNull()?.let { _state.value = it } } finally { ready.countDown() }
+        }, "feed-read").start()
+    }
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
@@ -115,6 +123,11 @@ class FeedStore(context: Context, private val subs: Subscriptions, private val y
 
     /** Fetches again when the feed is older than [maxAgeMs], or always when [force]. */
     fun refresh(force: Boolean = false, maxAgeMs: Long = 30 * 60_000L) {
+        // The saved feed is still being read: check once it is, so its age is known.
+        if (ready.count > 0) {
+            scope.launch { withContext(Dispatchers.IO) { ready.await() }; refresh(force, maxAgeMs) }
+            return
+        }
         val channels = subs.all.value
         // Only a channel you just followed needs a check. One you stopped following is dropped by [forget].
         val added = checkedFor.isNotEmpty() && channels.any { it.url !in checkedFor }
@@ -157,18 +170,21 @@ class FeedStore(context: Context, private val subs: Subscriptions, private val y
 
     /** Hides one video from the feed. */
     fun hide(id: String) {
+        ready.await()
         _state.update { if (id in it.hidden) it else it.copy(hidden = it.hidden + id) }
         persist(_state.value)
     }
 
     /** Shows a hidden video again. */
     fun unhide(id: String) {
+        ready.await()
         _state.update { it.copy(hidden = it.hidden - id) }
         persist(_state.value)
     }
 
     /** Drops a channel's videos from the feed right away. */
     fun forget(channelUrl: String) {
+        ready.await()
         _state.update { it.copy(items = it.items.filterNot { v -> v.channelUrl == channelUrl }) }
         persist(_state.value)
     }

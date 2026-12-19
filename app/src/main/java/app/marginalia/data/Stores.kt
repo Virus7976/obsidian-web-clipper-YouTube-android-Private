@@ -15,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -25,8 +26,31 @@ import java.io.File
 
 class Library(private val context: Context) :
     JsonFileStore<List<SavedVideo>>(File(context.filesDir, "library.json")) {
-    private val _state = MutableStateFlow(readOrNull().orEmpty())
+    /**
+     * The file is read off the main thread, so a big library does not hold up the app's start. [videos]
+     * is empty until then and [loaded] turns true. Everything that reads or changes the list by code
+     * waits for the read first, so nothing is ever saved over the file before it has been read.
+     */
+    private val ready = java.util.concurrent.CountDownLatch(1)
+    private val _state = MutableStateFlow<List<SavedVideo>>(emptyList())
     val videos: StateFlow<List<SavedVideo>> = _state.asStateFlow()
+    private val _loaded = MutableStateFlow(false)
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+    /** [videos], but only once the file has been read: never the empty list from before. */
+    val whenRead: kotlinx.coroutines.flow.Flow<List<SavedVideo>> =
+        kotlinx.coroutines.flow.combine(_state, _loaded) { v, ok -> if (ok) v else null }.filterNotNull()
+
+    init {
+        Thread({
+            try { runCatching { readOrNull() }.getOrNull()?.let { _state.value = it } }
+            finally { ready.countDown(); _loaded.value = true }
+        }, "library-read").start()
+    }
+
+    private fun waitRead() = ready.await()
+
+    /** The whole list, once the file has been read. Use this, not videos.value, outside the screens. */
+    fun list(): List<SavedVideo> { waitRead(); return _state.value }
 
     override fun encode(value: List<SavedVideo>) = storeJson.encodeToString(ListSerializer(SavedVideo.serializer()), value)
     override fun decode(text: String) = storeJson.decodeFromString(ListSerializer(SavedVideo.serializer()), text)
@@ -45,15 +69,17 @@ class Library(private val context: Context) :
         return map
     }
 
-    fun get(id: String): SavedVideo? = index()[id]
+    fun get(id: String): SavedVideo? { waitRead(); return index()[id] }
 
     /** Puts in the whole list at once (another device's changes). */
     fun replaceAll(list: List<SavedVideo>) {
+        waitRead()
         _state.value = list
         persist(list)
     }
 
     fun upsert(video: SavedVideo) {
+        waitRead()
         _state.update { list ->
             val now = System.currentTimeMillis()
             val old = list.firstOrNull { it.meta.id == video.meta.id }
@@ -69,6 +95,7 @@ class Library(private val context: Context) :
      */
     fun upsertAll(videos: List<SavedVideo>) {
         if (videos.isEmpty()) return
+        waitRead()
         val now = System.currentTimeMillis()
         _state.update { list -> upsertedAll(list, videos, now) }
         persist(_state.value)
@@ -76,12 +103,14 @@ class Library(private val context: Context) :
 
     /** Change one video in place without moving it to the top. */
     fun edit(id: String, block: (SavedVideo) -> SavedVideo) {
+        waitRead()
         val now = System.currentTimeMillis()
         _state.update { list -> list.map { if (it.meta.id == id) withGoneMarks(it, block(it), now).keptIfUsed() else it } }
         persist(_state.value)
     }
 
     fun remove(id: String) {
+        waitRead()
         _state.update { list -> list.filterNot { it.meta.id == id } }
         persist(_state.value)
         File(transcriptDir(), "$id.json").delete()

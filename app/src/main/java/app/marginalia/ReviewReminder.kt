@@ -13,7 +13,7 @@ object ReviewReminder {
     fun schedule(context: Context, on: Boolean, hour: Int) =
         ReviewReminders.schedule(context, ReviewReceiver::class.java, "app.marginalia.REVIEW", on, hour)
 
-    fun post(app: MarginaliaApp) = ReviewReminders.post(app, app.reviews, app.library.videos.value, { it.meta.title }, MainActivity::class.java, R.drawable.ic_highlight)
+    fun post(app: MarginaliaApp) = ReviewReminders.post(app, app.reviews, app.library.list(), { it.meta.title }, MainActivity::class.java, R.drawable.ic_highlight)
 }
 
 class ReviewReceiver : BroadcastReceiver() {
