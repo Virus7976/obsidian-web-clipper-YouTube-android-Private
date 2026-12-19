@@ -47,7 +47,7 @@ class NoteTest {
     @Test
     fun importReadsTemplatesInOrder() {
         assertEquals(listOf("Big Idea", "Default"), settings.templates.map { it.name })
-        assertEquals(listOf("Liam's Git Vault"), settings.vaults)
+        assertEquals(emptyList<String>(), settings.vaults)
         assertEquals("addToObsidian", settings.saveBehavior)
         assertEquals("multitext", settings.propertyTypes["author"])
     }
@@ -93,7 +93,7 @@ class NoteTest {
     fun defaultTemplateFrontmatter() {
         val t = settings.templates.first { it.name == "Default" }
         val note = NoteBuilder.build(t, base, lines, settings)
-        assertEquals("Clippings", note.folder)
+        assertEquals("Obsi/ObsiTube", note.folder)
         assertEquals("JF Stumps TheSerfs w Eugenics Argument EXTREMELY TRICKY DEBATE", note.name)
         assertTrue(note.markdown.contains("author:\n  - \"[[Destiny]]\""))
         assertTrue(note.markdown.contains("published: 2021-06-04\n"))
