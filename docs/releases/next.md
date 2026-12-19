@@ -42,3 +42,14 @@
 - On phones that support it, sound with no picture is played by the audio chip while the processor sleeps.
 - Paused for ten minutes with the app closed, the player lets go and the notification goes away. Play from the app, a widget, headphones or the media card carries on at the same second.
 - With the lock screen player on, locking and unlocking the phone no longer redraws the media notification.
+- Movie words sync by themselves: a movie playing in an app on this phone (Netflix, Plex, VLC, YouTube…) is followed exactly, pauses and skips too, and the words page says "In sync with Netflix".
+- On a TV, Listen mode now syncs by listening for 12 seconds, finds the line being said, moves the words to match, then turns the mic off. It checks again after 3, 8, then every 15 minutes, and never while the movie is paused. The mic is no longer on for the whole film.
+- Sync now: one tap on the words page listens once and syncs. The first time, it says in plain words what the mic is for.
+- Tap any line right after you hear it and choose "I just heard this line": that line becomes now.
+- The confusing "2 s earlier / 2 s later" buttons are gone. Sync the words now has "Words too early" and "Words too late", half a second a tap, says how far you moved them ("Words moved 1.5 s later"), with Undo.
+- One small line on the words page says how the words are synced: "In sync with Netflix", "Synced by listening 2 min ago", or "Not synced. Tap a line you just heard."
+- Subtitles made for another frame rate (23.976 against 25) no longer drift off as the film goes on: two syncs far apart fix their speed too.
+- Battery: the movie notification no longer refreshes every second. It changes only when a line starts or ends, not at all while the screen is off, and is now a quiet notification (no sound, no lighting up).
+- Battery: the words page and the film page tick only while the movie plays and the app is on screen, and redraw only when the lit paragraph or the shown second changes.
+- Battery: with no movie on and "Offer Mark quote" off, the app lets go of the media watcher, so it is no longer kept running all day.
+- With Listen mode and subtitles, Mark quote saves the line straight away once the words are synced.
