@@ -504,11 +504,13 @@ fun HomeScreen(
                         val watching = movieList.firstOrNull { it.active }
                         ListRow(
                             // A private film's name stays out of Home.
-                            watching?.takeIf { !PrivateMovies.isPrivate(it) }?.label ?: "Movies",
-                            subtitle = if (watching != null) "Watching now" else null,
+                            "Movies",
+                            // Always the library, so it is never hidden while a film is on; that film is one tap
+                            // away at the top of it, and Mark quote works from here. A private film is not named.
+                            subtitle = watching?.let { w -> if (PrivateMovies.isPrivate(w)) "Watching now" else "Watching ${w.label}" },
                             icon = Icons.Rounded.Movie,
                             value = if (watching == null) glanceCount(movieList.sumOf { it.quotes.size }) else null,
-                            onClick = { if (watching != null) nav.openMovie(watching.id) else nav.openMovies() },
+                            onClick = { nav.openMovies() },
                             trailing = if (watching != null) ({ RowAction("Mark quote", { MovieMarker.mark(ctx)?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_SHORT).show() } }) }) else null,
                         )
                     }
