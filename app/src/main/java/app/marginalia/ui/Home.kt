@@ -2,6 +2,7 @@ package app.marginalia.ui
 
 import app.obsi.core.movie.Movies as ObsiMovies
 import app.obsi.core.movie.MovieMarker
+import app.obsi.core.movie.ReelLibrary
 import androidx.compose.material.icons.rounded.Movie
 import app.obsi.core.widget.WidgetActions
 
@@ -143,8 +144,8 @@ fun HomeScreen(
     val videos by app.library.videos.collectAsState()
     val movieList by ObsiMovies.store(ctx).movies.collectAsState()
     // Films kept in Reel: with any, the Movies row shows even before you mark a quote.
-    val reelTitles by app.obsi.core.movie.ReelLibrary.titles.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(Unit) { app.obsi.core.movie.ReelLibrary.load(ctx) }
+    val reelTitles by ReelLibrary.titles.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(Unit) { ReelLibrary.load(ctx) }
     // Only which video plays. The position changes five times a second and must not redraw this list.
     val nowId by remember { app.player.state.map { it.videoId }.distinctUntilChanged() }.collectAsState(app.player.state.value.videoId)
 
