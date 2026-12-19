@@ -78,6 +78,7 @@ sealed interface Screen {
     data object Stats : Screen
     data class Template(val id: String) : Screen
     data object Movies : Screen
+    data object SavedAudio : Screen
     data class Movie(val id: String) : Screen
     data object MovieSettings : Screen
 }
@@ -242,12 +243,14 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                             onEditTemplate = { stack.add(Screen.Template(it)) },
                             appPages = listOf(
                                 SettingsEntry("movies", "Movie quotes", "Mark quote button, subtitles", androidx.compose.material.icons.Icons.Rounded.Movie),
+                                SettingsEntry("audio", "Saved audio", "Room it takes, remove", androidx.compose.material.icons.Icons.Rounded.DownloadDone),
                             ),
-                            onAppPage = { if (it == "movies") stack.add(Screen.MovieSettings) },
+                            onAppPage = { if (it == "movies") stack.add(Screen.MovieSettings) else if (it == "audio") stack.add(Screen.SavedAudio) },
                         )
                         Screen.Movies -> MoviesScreen(onBack = { pop() }, onOpen = { pushMovie(it) }, onStart = { startingMovie = true })
                         is Screen.Movie -> MovieScreen(screen.id, onBack = { if (stack.last() == screen) pop() })
                         Screen.MovieSettings -> MovieSettingsPage(onBack = { pop() })
+                        Screen.SavedAudio -> SavedAudioPage(onBack = { pop() })
                         is Screen.Template -> TemplateEditorScreen(screen.id, onBack = { pop() })
                         Screen.Review -> ReviewScreen(onBack = { pop() })
                         Screen.Highlights -> HighlightsScreen(onBack = { pop() })
@@ -278,4 +281,5 @@ private fun depth(s: Screen) = when (s) {
     Screen.Movies -> 1
     is Screen.Movie -> 2
     Screen.MovieSettings -> 2
+    Screen.SavedAudio -> 2
 }

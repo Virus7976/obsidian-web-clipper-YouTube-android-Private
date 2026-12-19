@@ -58,8 +58,11 @@ class AudioCache(
     fun saveAsync(id: String, title: String) {
         if (has(id) || id in _progress.value) return
         toast("Saving audio: ${title.take(40)}")
+        // Shown in the progress map first, so the service that keeps it alive sees work to do.
+        _progress.update { it + (id to -1f) }
+        app.marginalia.AudioSaveService.start(context)
         scope.launch {
-            val ok = save(id)
+            val ok = run(id)
             toast(if (ok) "Saved for offline: ${title.take(40)}" else "Could not save the audio. Check your connection and try again.")
         }
     }
@@ -74,6 +77,7 @@ class AudioCache(
         // They show as saving at once, while they wait their turn.
         _progress.update { m -> m + todo.filter { it !in m }.associateWith { -1f } }
         toast("Saving audio for ${countWord(todo.size)}.")
+        app.marginalia.AudioSaveService.start(context)
         scope.launch {
             val gate = kotlinx.coroutines.sync.Semaphore(SAVE_AT_ONCE)
             val results = todo.map { id -> async { gate.withPermit { run(id) } } }.awaitAll()
@@ -92,6 +96,15 @@ class AudioCache(
         file(id).takeIf { has(id) && it.exists() }?.let { Streams(android.net.Uri.fromFile(it).toString(), null, "saved") }
 
     fun sizeMb(id: String): Double = file(id).length() / 1_048_576.0
+
+    /** All saved audio together, in MB. */
+    fun totalMb(): Double = _saved.value.sumOf { sizeMb(it) }
+
+    /** Takes every saved audio off the phone. */
+    fun removeAll() {
+        _saved.value.forEach { file(it).delete() }
+        _saved.value = emptySet()
+    }
 
     fun remove(id: String) {
         file(id).delete()
