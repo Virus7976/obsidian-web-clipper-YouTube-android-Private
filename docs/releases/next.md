@@ -15,3 +15,16 @@
 - In the live words, a tapped line's "Share as a card" and Share on picked words open the same editor and menu.
 - Highlights in a video have a Share button in their note bar (card, text or copy). The video's thumbnail is the card's background.
 - The Highlights page and Review offer "Share as a card" next to "Share as text".
+- A video's menu now has Play next and Add to queue side by side, like a music app. No more holding to choose.
+- A video that is already queued shows Remove from queue in that spot; Play next moves it up.
+- Play next several times in a row: they play in the order you picked them.
+- Adding to the queue shows a small one-line note above the tabs ("Added to queue" or "Playing next") with Undo. It goes away by itself after 3 seconds.
+- Picking several videos: the queue button opens a small menu with Play next and Add to queue.
+- Playlists and folders: Play all next and Add all to queue, in the playlist page, its options and the folder menu.
+- Other short notes on these screens (Marked as done, Queue cleared, Highlight deleted) use the same small look.
+- Settings › Queue is gone: it is not needed any more.
+- A video's menu is short now: Play next, Add to queue, Watch later; then Add to a playlist, Mark as done, Share, More; Remove at the bottom.
+- Everything else is under More, in the same sheet: Select, Move up/Move to end of queue, Make context, Open note, Edit details, Save audio, Go to the channel, Open in YouTube, Copy link, Pin, Move to library, Make private.
+- Category and tags moved to More › Edit details, so the menu never has a text box.
+- Saving audio for offline is a row under More that shows how far it is, the size once saved, or that the last try failed.
+- A playlist's menu: Play all, Play all next, Add all to queue, More; Delete at the bottom. Shuffle, sort, cover, rename, move, duplicate, share and private are under More.
