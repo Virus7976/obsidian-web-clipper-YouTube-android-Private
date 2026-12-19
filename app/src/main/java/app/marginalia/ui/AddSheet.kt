@@ -13,6 +13,7 @@ import app.obsi.core.share.*
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,10 +91,11 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
     var input by remember { mutableStateOf(initial.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var plPreview by remember { mutableStateOf<PlaylistImport.Result?>(null) }
-    var plListId by remember { mutableStateOf("") }
+    /** Hold on a video result opens its actions, like everywhere. */
+    var actionsFor by remember { mutableStateOf<app.marginalia.data.VideoMeta?>(null) }
     var hits by remember { mutableStateOf<List<ChannelSource.Hit>?>(null) }
     val focus = remember { FocusRequester() }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     fun go(raw: String) {
@@ -102,7 +104,6 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
         val link = ChannelSource.firstUrl(text)
         error = null
         hits = null
-        plPreview = null
         val id = YouTube.extractId(text)
         fun search() {
             busy = true
@@ -141,11 +142,6 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
         }
     }
 
-    fun importPlaylist(r: PlaylistImport.Result) {
-        onPlaylist(app.savePlaylist(plListId, r))
-        onDismiss()
-    }
-
     LaunchedEffect(Unit) {
         if (!initial.isNullOrBlank()) go(initial)
         else { sheet.awaitOpen(); runCatching { focus.requestFocus() } }
@@ -157,59 +153,35 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SheetHeader("Add")
-            OutlinedTextField(
-                value = input, onValueChange = { input = it },
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                singleLine = true, shape = RoundedCornerShape(50),
-                placeholder = { Text("Paste a link, or search YouTube") },
-                leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                trailingIcon = {
-                    if (input.isNotEmpty()) IconButton(onClick = { input = ""; error = null; hits = null; plPreview = null }) { Icon(Icons.Rounded.Close, "Clear") }
+            SearchField(
+                input,
+                { new ->
+                    // A pasted link goes at once; words wait for Search.
+                    val pasted = new.length - input.length > 8 && ChannelSource.firstUrl(new) != null
+                    input = new
+                    if (new.isEmpty()) { error = null; hits = null }
+                    if (pasted) go(new)
                 },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { go(input) }),
+                "Paste a link, or search YouTube",
+                Modifier.focusRequester(focus),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FilledTonalButton(
-                    onClick = {
+                PillButton(
+                    "Paste and go",
+                    {
                         val text = readClip(ctx)
                         if (text.isNullOrBlank()) error = "The clipboard is empty." else { input = text; go(text) }
                     },
-                    shapes = ButtonDefaults.shapes(),
-                ) {
-                    Icon(Icons.Rounded.ContentPaste, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Paste and go")
-                }
-                if (input.isNotBlank() && !busy) Button(onClick = { go(input) }, shapes = ButtonDefaults.shapes()) { Text("Go") }
+                    Modifier.weight(1f), tone = PillTone.Quiet,
+                )
+                if (input.isNotBlank() && !busy) PillButton("Search", { go(input) }, Modifier.weight(1f))
             }
             // Movies are not on YouTube: a quiet way in, only while nothing is typed.
-            if (input.isBlank() && !busy) {
-                val nav = LocalNav.current
-                androidx.compose.material3.TextButton(onClick = { onDismiss(); nav.startMovie() }) {
-                    Icon(androidx.compose.material.icons.Icons.Rounded.Movie, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Mark quotes in a movie")
-                }
+            if (input.isBlank() && !busy) GroupCard {
+                ListRow(androidx.compose.material.icons.Icons.Rounded.Movie, "Mark quotes in a movie") { onDismiss(); nav.startMovie() }
             }
             if (busy) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LoadingIndicator() }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-
-            plPreview?.let { r ->
-                Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(r.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            "${videoCount(r.videos.size)} go into a new playlist.",
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Button(onClick = { importPlaylist(r) }, shapes = ButtonDefaults.shapes()) { Text("Import playlist") }
-                            TextButton(onClick = { plPreview = null }) { Text("Not now") }
-                        }
-                    }
-                }
-            }
 
             hits?.takeIf { it.isNotEmpty() }?.let { list ->
                 LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -229,7 +201,10 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
                                 }
                             }
                             is ChannelSource.Hit.Vid -> Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { nav.openVideo(h.video.meta.id); onDismiss() }.padding(vertical = 6.dp, horizontal = 4.dp),
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).combinedClickable(
+                                    onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); actionsFor = h.video.meta },
+                                    onClick = { nav.openVideo(h.video.meta.id); onDismiss() },
+                                ).padding(vertical = 6.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 AsyncImage(
@@ -260,6 +235,7 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
             }
         }
     }
+    actionsFor?.let { m -> VideoActionsSheet(m.id, pending = m, onDismiss = { actionsFor = null }) }
 }
 
 /** A round picture, or a plain disc when there is none. */

@@ -90,51 +90,33 @@ fun VideoTools(
 }
 
 /**
- * Saves the picked videos to one of your playlists, or to a new one. [suggested] fills in the new
- * playlist's name, like the YouTube playlist or channel they came from.
+ * Saves the picked videos to one of your playlists, or to a new one. [suggested] is the new playlist's
+ * name, like the YouTube playlist or channel they came from. Type a few letters to find a playlist.
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SavePickedSheet(metas: List<app.marginalia.data.VideoMeta>, suggested: String, onDismiss: () -> Unit) {
     val app = LocalApp.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val all by app.playlists.all.collectAsState()
-    val mine = PlaylistTree.lists(all)
-    var name by remember { mutableStateOf(suggested) }
+    var step by remember { mutableStateOf<String?>(null) }
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
     fun done(pid: String, title: String) {
         app.addAllToPlaylist(pid, metas)
         android.widget.Toast.makeText(ctx, "Saved ${metas.size} to $title.", android.widget.Toast.LENGTH_SHORT).show()
         onDismiss()
     }
+    fun create(name: String) { val p = app.playlists.create(name.trim()); done(p.id, p.title) }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        androidx.compose.foundation.layout.Column(
-            Modifier.imePadding().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            SheetHeader("Save ${metas.size} to a playlist")
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                androidx.compose.material3.OutlinedTextField(
-                    name, { name = it }, Modifier.weight(1f), singleLine = true,
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-                    placeholder = { Text("New playlist name") },
+        SheetPages(step, onBack = { step = null }) { page ->
+            when (page) {
+                "new" -> TextStep("New playlist", placeholder = "For example: Watch this week", saveLabel = "Create", onBack = { step = null }) { create(it) }
+                else -> PlaylistPickPanel(
+                    "Save ${metas.size} to a playlist",
+                    onPick = { done(it.id, it.title) },
+                    onCreate = { create(it) },
+                    onNew = { step = "new" },
+                    newName = suggested,
                 )
-                androidx.compose.material3.Button(
-                    onClick = { val p = app.playlists.create(name.trim()); done(p.id, p.title) },
-                    enabled = name.isNotBlank(), shapes = androidx.compose.material3.ButtonDefaults.shapes(),
-                ) { Text("Create") }
-            }
-            if (mine.isNotEmpty()) androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                items(mine.size, key = { mine[it].id }) { i ->
-                    val p = mine[i]
-                    androidx.compose.material3.ListItem(
-                        headlineContent = { Text(p.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-                        supportingContent = { Text(listOf(videoCount(p.videoIds.size), PlaylistTree.where(all, p.id)).filter { it.isNotEmpty() }.joinToString(" · ")) },
-                        leadingContent = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.PlaylistPlay, null) },
-                        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                        modifier = Modifier.clickable { done(p.id, p.title) },
-                    )
-                }
             }
         }
     }

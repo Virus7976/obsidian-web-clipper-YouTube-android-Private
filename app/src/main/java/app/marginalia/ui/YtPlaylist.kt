@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAddCheck
@@ -118,15 +119,21 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
     var down by androidx.compose.runtime.saveable.rememberSaveable(listId) { mutableStateOf(false) }
     var filter by androidx.compose.runtime.saveable.rememberSaveable(listId) { mutableStateOf(WatchFilter.ALL) }
     var loading by remember(listId) { mutableStateOf(false) }
+    /** Bumped by Try again, to open the playlist once more. */
+    var attempt by remember(listId) { mutableStateOf(0) }
+    /** The next page failed: the list keeps its place and offers Try again. */
+    var moreFailed by remember(listId) { mutableStateOf(false) }
+    var savingAll by remember(listId) { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = picked != null) { picked = null }
     fun toast(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show()
 
-    LaunchedEffect(listId) {
+    LaunchedEffect(listId, attempt) {
+        if (opened != null) return@LaunchedEffect
         runCatching { PlaylistImport.open(app.youtube, listId) }
             .onSuccess { opened = it; videos = it.videos; next = it.next }
-            .onFailure { error = "Could not open that playlist. It may be private, or the link may be wrong." }
+            .onFailure { error = "Check your connection. A private playlist cannot be opened." }
     }
-    actionsFor?.let { id -> VideoActionsSheet(id, pending = actionsMeta, onDismiss = { actionsFor = null }) }
+    actionsFor?.let { id -> VideoActionsSheet(id, pending = actionsMeta, onSelect = { picked = listOf(id) }, onDismiss = { actionsFor = null }) }
     val inLibrary = remember(library) { libraryIds(library) }
     val watched = remember(library) { library.filter { it.done }.map { it.meta.id }.toSet() }
     val shown = videos.arranged(PLAYLIST_SORTS, sort, down, filter, watched, inLibrary)
@@ -134,7 +141,7 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
 
     fun loadMore() {
         val page = next ?: return
-        if (loading) return
+        if (loading || moreFailed) return
         loading = true
         scope.launch {
             runCatching { PlaylistImport.more(app.youtube, listId, page) }
@@ -144,13 +151,25 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
                     // A YouTube Music mix repeats itself forever: a page with nothing new is the end.
                     next = m.next?.takeIf { videos.size > before }
                 }
-                .onFailure { next = null }
+                // Offline: keep the place, so Try again carries on from it instead of the list quietly ending.
+                .onFailure { moreFailed = true }
             loading = false
         }
     }
     // Sorting or filtering needs the whole playlist, so the rest loads at once.
     LaunchedEffect(arrangedNow, videos.size, loading) { if (arrangedNow && !loading) loadMore() }
     val saved = mine.any { it.id == "pl-$listId" }
+    /** Saves the whole playlist as one of yours (again: brings it up to date). */
+    fun saveAll() {
+        if (savingAll) return
+        savingAll = true
+        scope.launch {
+            runCatching { PlaylistImport.fetch(app.youtube, listId) }
+                .onSuccess { app.savePlaylist(listId, it); toast(if (saved) "Updated your copy." else "Saved to your playlists.") }
+                .onFailure { toast("Could not reach YouTube. Try again.") }
+            savingAll = false
+        }
+    }
 
     /** Every video in the playlist, not just the pages loaded so far. */
     suspend fun everything(): List<app.marginalia.data.VideoMeta> =
@@ -173,7 +192,10 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
             val o = opened
             if (o == null) item("wait") {
                 Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
-                    if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error) else LoadingIndicator()
+                    if (error != null) EmptyState(
+                        Icons.Rounded.CloudOff, "Could not open this playlist", error.orEmpty(),
+                        action = "Try again", onAction = { error = null; attempt++ },
+                    ) else LoadingIndicator()
                 }
             } else {
                 item("head") {
@@ -197,6 +219,18 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
                             o.description.trim(), Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { aboutOpen = !aboutOpen },
                             maxLines = if (aboutOpen) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                item("save") {
+                    GroupCard(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        if (saved) ListRow(
+                            "Saved", subtitle = "In your playlists", icon = Icons.AutoMirrored.Rounded.PlaylistAddCheck,
+                            value = if (savingAll) "Saving…" else null,
+                            trailing = if (savingAll) null else ({ RowAction("Update", { saveAll() }) }),
+                        ) else ListRow(
+                            "Save playlist", icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            value = if (savingAll) "Saving…" else null, onClick = { saveAll() },
                         )
                     }
                 }
@@ -230,7 +264,8 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
                     Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { ChannelVideoRow(
                         v, showChannel = true, saved = v.meta.id in inLibrary,
                         onOptions = { actionsMeta = v.meta; actionsFor = v.meta.id },
-                        onLongClick = { pickToggle(v.meta.id) },
+                        // Hold opens the video's actions, like everywhere; Select in there starts picking several.
+                        onLongClick = { if (picked != null) pickToggle(v.meta.id) else { actionsMeta = v.meta; actionsFor = v.meta.id } },
                         picked = picked?.let { v.meta.id in it },
                     ) { if (picked != null) pickToggle(v.meta.id) else nav.openVideo(v.meta.id) } }
                 }
@@ -240,7 +275,9 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
                         Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (next != null) {
+                if (next != null && moreFailed) item("more-failed") {
+                    ListRow("Could not load the rest", subtitle = "Check your connection.", trailing = { RowAction("Try again", { moreFailed = false; loadMore() }) })
+                } else if (next != null) {
                     item("more") {
                         LaunchedEffect(videos.size) { loadMore() }
                         Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }

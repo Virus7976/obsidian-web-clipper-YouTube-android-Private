@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
@@ -85,18 +86,11 @@ fun LazyListScope.feedTab(
 ) {
     if (subs.isEmpty()) {
         item("feed-empty") {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Text("Follow a channel", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Its newest videos show up here, so you do not have to go back to YouTube. Search for a channel, or open a video's menu and choose Go to channel.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Button(onClick = onFind, shapes = ButtonDefaults.shapes()) { Text("Find a channel") }
-            }
+            EmptyState(
+                Icons.Rounded.Subscriptions, "Follow a channel",
+                "Its newest videos show up here. Search for a channel, or hold a video and tap Go to the channel.",
+                action = "Find a channel", onAction = onFind,
+            )
         }
         return
     }
@@ -120,10 +114,8 @@ fun LazyListScope.feedTab(
         }
     }
     item("feed-filters") {
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(FeedFilters, key = { it.first }) { (id, label) ->
-                FilterChip(selected = filter == id, onClick = { onFilter(id) }, label = { Text(label) })
-            }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            MenuChip(FeedFilters.map { (id, label) -> MenuChoice(id, label) }, filter, onFilter)
         }
     }
     item("feed-status") {
@@ -169,7 +161,8 @@ fun LazyListScope.feedTab(
             avatar = subs.firstOrNull { it.url == v.channelUrl }?.avatar.orEmpty(),
             progress = frac,
             onOptions = { onOptions(v.meta.id) }, onQueue = { onQueue(v.meta.id) },
-            onLongClick = { if (picked == null) onStartPick(); onPick(v.meta.id) },
+            // Hold opens the video's actions, like everywhere; Select in there starts picking several.
+            onLongClick = { if (picked != null) onPick(v.meta.id) else onOptions(v.meta.id) },
             onChannel = v.channelUrl.takeIf { it.isNotBlank() && picked == null }?.let { url -> { onOpenChannel(url) } },
             picked = picked?.let { v.meta.id in it },
         ) { if (picked != null) onPick(v.meta.id) else onOpenVideo(v.meta.id) }

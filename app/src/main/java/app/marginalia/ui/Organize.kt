@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +50,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Person
@@ -120,16 +123,22 @@ fun List<SavedVideo>.sortedBy(sort: String, reversed: Boolean = false): List<Sav
 }.let { if (reversed) it.reversed() else it }
 
 val LibraryFilterSaver = androidx.compose.runtime.saveable.listSaver<LibraryFilter, String?>(
-    { listOf(it.category, it.tag) }, { LibraryFilter(it[0], it[1]) },
+    { listOf(it.category, it.tag, if (it.offline) "1" else null) }, { LibraryFilter(it[0], it[1], it.getOrNull(2) == "1") },
 )
 
-/** A filter picked in the library: a category or a tag. */
-data class LibraryFilter(val category: String? = null, val tag: String? = null) {
-    fun matches(v: SavedVideo) = (category == null || v.category.equals(category, true)) && (tag == null || v.tags.any { it.equals(tag, true) })
-    val active get() = category != null || tag != null
+/** A filter picked in the library: a category, a tag, or only the videos whose audio is on the phone. */
+data class LibraryFilter(val category: String? = null, val tag: String? = null, val offline: Boolean = false) {
+    /** [saved]: the videos whose audio is on the phone, for the Offline filter. */
+    fun matches(v: SavedVideo, saved: Set<String> = emptySet()) =
+        (category == null || v.category.equals(category, true)) && (tag == null || v.tags.any { it.equals(tag, true) }) &&
+            (!offline || v.meta.id in saved)
+    val active get() = category != null || tag != null || offline
 }
 
-/** Sort button and the category and tag chips above the library. */
+/**
+ * The two chips above the library, like every list: one narrows it (not done, offline, a category, a tag),
+ * one orders it. Pick the sort in use again to turn it round.
+ */
 @Composable
 fun LibraryControls(
     videos: List<SavedVideo>,
@@ -140,59 +149,44 @@ fun LibraryControls(
     onFilter: (LibraryFilter) -> Unit,
     hideDone: Boolean,
     onHideDone: (Boolean) -> Unit,
-    /** Starts picking several videos. */
-    onSelect: (() -> Unit)? = null,
+    /** The videos whose audio is on the phone. */
+    saved: Set<String> = emptySet(),
 ) {
     val categories = videos.map { it.category }.filter { it.isNotBlank() }.groupingBy { it.lowercase() }.eachCount()
     val names = videos.map { it.category }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.sortedByDescending { categories[it.lowercase()] ?: 0 }
-    val tags = videos.flatMap { it.tags }.groupingBy { it.lowercase() }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
-    var menu by remember { mutableStateOf(false) }
-    LazyRow(
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val tagCounts = videos.flatMap { it.tags }.groupingBy { it.lowercase() }.eachCount()
+    val tags = tagCounts.entries.sortedByDescending { it.value }.map { it.key }
+    val choices = buildList {
+        add(MenuChoice("all", "All videos", videos.size))
+        // Only worth offering once something is done, or saved for offline.
+        if (videos.any { it.done }) add(MenuChoice("notdone", "Not done", videos.count { !it.done }))
+        if (videos.any { it.meta.id in saved }) add(MenuChoice("offline", "Offline", videos.count { it.meta.id in saved }))
+        names.forEach { c -> add(MenuChoice("cat:" + c.lowercase(), c, categories[c.lowercase()])) }
+        tags.forEach { t -> add(MenuChoice("tag:$t", "#$t", tagCounts[t])) }
+    }
+    val picked = when {
+        filter.offline -> "offline"
+        filter.category != null -> "cat:" + filter.category.lowercase()
+        filter.tag != null -> "tag:" + filter.tag.lowercase()
+        hideDone -> "notdone"
+        else -> "all"
+    }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        item("sort") {
-            androidx.compose.foundation.layout.Box {
-                FilterChip(
-                    selected = false, onClick = { menu = true },
-                    label = { Text("Sort: " + (LibrarySorts.firstOrNull { it.first == sort }?.second ?: "Recent") + if (reversed) ", reversed" else "") },
-                )
-                DrawerMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    LibrarySorts.forEach { (id, label) ->
-                        MenuItem(
-                            text = { Text(label) }, onClick = { onSort(id); menu = false },
-                            selected = id == sort,
-                            trailingIcon = if (id == sort) ({ Icon(if (reversed) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, "Tap to reverse", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) }) else null,
-                        )
-                    }
-                }
-            }
-        }
-        if (onSelect != null && videos.size > 1) item("select") {
-            FilterChip(selected = false, onClick = onSelect, label = { Text("Select") })
-        }
-        // Only worth a chip once something is done.
-        if (videos.any { it.done }) item("done") {
-            FilterChip(selected = hideDone, onClick = { onHideDone(!hideDone) }, label = { Text("Hide done") })
-        }
-        if (filter.active) item("clear") {
-            FilterChip(selected = true, onClick = { onFilter(LibraryFilter()) }, label = { Text("Clear filter") },
-                trailingIcon = { Icon(Icons.Rounded.Close, null, Modifier.size(16.dp)) })
-        }
-        items(names, key = { "cat" + it.lowercase() }) { c ->
-            FilterChip(
-                selected = filter.category.equals(c, true),
-                onClick = { onFilter(filter.copy(category = if (filter.category.equals(c, true)) null else c)) },
-                label = { Text(c) },
+        MenuChip(choices, picked, { id ->
+            onHideDone(id == "notdone")
+            onFilter(
+                when {
+                    id == "offline" -> LibraryFilter(offline = true)
+                    id.startsWith("cat:") -> LibraryFilter(category = names.firstOrNull { "cat:" + it.lowercase() == id })
+                    id.startsWith("tag:") -> LibraryFilter(tag = id.removePrefix("tag:"))
+                    else -> LibraryFilter()
+                },
             )
-        }
-        items(tags, key = { "tag$it" }) { t ->
-            FilterChip(
-                selected = filter.tag.equals(t, true),
-                onClick = { onFilter(filter.copy(tag = if (filter.tag.equals(t, true)) null else t)) },
-                label = { Text("#$t") },
-            )
-        }
+        })
+        SortChip(LibrarySorts.map { (id, label) -> SortChoice(id, label) }, sort, !reversed, { s, _ -> onSort(s) })
     }
 }
 
@@ -203,7 +197,15 @@ fun LibraryControls(
  * [pending] is a video that is not in the library yet, for example one from the feed. The sheet can
  * show it and act on it. It joins the library only when you choose something that needs it.
  */
-fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: VideoMeta? = null, onHide: (() -> Unit)? = null, onDismiss: () -> Unit) {
+fun VideoActionsSheet(
+    videoId: String,
+    inPlaylist: Boolean = false,
+    pending: VideoMeta? = null,
+    onHide: (() -> Unit)? = null,
+    /** Starts picking several videos, with this one picked. Shown as a Select row when given. */
+    onSelect: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
     val app = LocalApp.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val videos by app.library.videos.collectAsState()
@@ -218,10 +220,13 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
         ?: pending?.takeIf { it.id == videoId }?.let { SavedVideo(meta = it) }
     if (v == null) { onDismiss(); return }
     val scope = rememberCoroutineScope()
+    // Offline, a new video cannot be read: say so, rather than a tap that does nothing.
+    fun unreachable() = android.widget.Toast.makeText(ctx, "Could not reach YouTube. Try again.", android.widget.Toast.LENGTH_SHORT).show()
     // Looking costs nothing. A choice that needs the video in the library puts it there first.
-    fun act(block: () -> Unit) { if (inLib) block() else scope.launch { if (app.addToLibrary(videoId)) block() } }
+    fun act(block: () -> Unit) { if (inLib) block() else scope.launch { if (app.addToLibrary(videoId)) block() else unreachable() } }
     // Queue actions keep a new video for the queue only: it goes to the library once you watch or highlight it.
-    fun queueAct(block: () -> Unit) { if (inLib) block() else scope.launch { if (app.holdForQueue(videoId)) block() } }
+    fun queueAct(block: () -> Unit) { if (inLib) block() else scope.launch { if (app.holdForQueue(videoId)) block() else unreachable() } }
+    val nav = LocalNav.current
     var step by remember(videoId) { mutableStateOf<String?>(null) }
 
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
@@ -250,7 +255,17 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
             val busy = progress[videoId]
             val inQueue = videoId in queue
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActionTile(Icons.Rounded.PlayArrow, "Play next", false, Modifier.weight(1f)) { queueAct { app.queue.playNext(videoId); onDismiss() } }
+                ActionTile(Icons.Rounded.PlayArrow, "Play next", false, Modifier.weight(1f)) {
+                    queueAct {
+                        // Nothing playing: "next" is now. Otherwise it goes first in the queue.
+                        if (app.player.state.value.videoId == null) { app.queue.remove(videoId); nav.openVideo(videoId) }
+                        else {
+                            app.queue.playNext(videoId)
+                            android.widget.Toast.makeText(ctx, "Plays next", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                        onDismiss()
+                    }
+                }
                 ActionTile(Icons.Rounded.QueueMusic, if (inQueue) "In queue" else "Queue", inQueue, Modifier.weight(1f)) {
                     queueAct { if (inQueue) app.queue.remove(videoId) else app.queue.add(videoId) }
                 }
@@ -296,28 +311,28 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
 
             // Most used first: put it on a playlist. Everything below opens with a swipe up.
             if (inLib) GroupCard {
-                FieldBlock("Add to a playlist") {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PlaylistTree.lists(playlists).forEach { p ->
-                            val inIt = videoId in p.videoIds
-                            FilterChip(
-                                selected = inIt,
-                                onClick = { if (inIt) app.playlists.removeVideo(p.id, videoId) else app.playlists.addVideo(p.id, videoId) },
-                                label = { Text(p.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            )
-                        }
-                        androidx.compose.material3.AssistChip(
-                            onClick = { step = "playlist" },
-                            label = { Text("New playlist") },
-                            leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) },
-                        )
-                    }
-                }
-            } else androidx.compose.material3.FilledTonalButton(
-                onClick = { scope.launch { app.addToLibrary(videoId) } }, modifier = Modifier.fillMaxWidth(),
-            ) { Text("Add to library, to tag and sort it") }
+                val inLists = PlaylistTree.lists(playlists).filter { videoId in it.videoIds }
+                ListRow(
+                    "Add to a playlist", icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    value = when (inLists.size) { 0 -> null; 1 -> inLists.first().title.take(18); else -> "${inLists.size}" },
+                    onClick = { step = "pick" },
+                )
+            } else GroupCard {
+                ListRow(Icons.Rounded.Add, "Add to library") { act { } }
+            }
 
-            val nav = LocalNav.current
+            // In the queue: move it without dragging.
+            val qAt = queue.indexOf(videoId)
+            if (qAt >= 0 && queue.size > 1) GroupCard {
+                if (qAt > 0) ListRow(Icons.Rounded.ArrowUpward, "Move up") { app.queue.moveUp(videoId) }
+                if (qAt > 0) ListRow(Icons.Rounded.VerticalAlignTop, "Move to the top") { app.queue.playNext(videoId) }
+                if (qAt < queue.size - 1) ListRow(Icons.Rounded.ArrowDownward, "Move to the end") { app.queue.moveToEnd(videoId) }
+            }
+
+            if (onSelect != null) GroupCard {
+                ListRow(Icons.Rounded.CheckCircle, "Select") { onSelect(); onDismiss() }
+            }
+
             GroupCard {
                 ListRow(Icons.Rounded.CheckCircle, if (v.done) "Mark as not done" else "Mark as done", if (v.done) scheme.primary else scheme.onSurface) {
                     act { app.toggleDone(videoId); onDismiss() }
@@ -414,28 +429,24 @@ fun VideoActionsSheet(videoId: String, inPlaylist: Boolean = false, pending: Vid
                 ListRow(Icons.Rounded.Delete, "Remove from ObsiTube", scheme.error) { step = "remove" }
             }
         }
-        "playlist" -> TextStep("New list", placeholder = "For example: Read this week", saveLabel = "Create", onBack = { step = null }) { name ->
+        "pick" -> PlaylistPickPanel(
+            "Add to a playlist",
+            onPick = { p -> if (videoId in p.videoIds) app.playlists.removeVideo(p.id, videoId) else app.playlists.addVideo(p.id, videoId) },
+            onCreate = { name -> val p = app.playlists.create(name); app.playlists.addVideo(p.id, videoId) },
+            onNew = { step = "playlist" },
+            onBack = { step = null },
+            picked = { p -> videoId in p.videoIds },
+        )
+        "playlist" -> TextStep("New playlist", placeholder = "For example: Watch this week", saveLabel = "Create", onBack = { step = "pick" }) { name ->
             val p = app.playlists.create(name)
             app.playlists.addVideo(p.id, videoId)
-            step = null
+            step = "pick"
         }
         "remove" -> ConfirmStep("Remove this video?", "Its highlights and saved audio are removed from this phone. Your Obsidian note stays.", "Remove", "Keep", onBack = { step = null }) { app.removeVideo(videoId); onDismiss() }
         else -> androidx.compose.runtime.LaunchedEffect(page) { step = null }
       } }
     }
 
-}
-
-/** One question, asked the same way wherever a video can be removed. */
-@Composable
-fun RemoveVideoDialog(onKeep: () -> Unit, onRemove: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onKeep,
-        title = { Text("Remove this video?") },
-        text = { Text("Its highlights and saved audio are removed from this phone. Your Obsidian note stays.") },
-        confirmButton = { TextButton(onClick = onRemove) { Text("Remove") } },
-        dismissButton = { TextButton(onClick = onKeep) { Text("Keep") } },
-    )
 }
 
 @Composable
@@ -660,7 +671,9 @@ private fun PlaylistHeader(p: Playlist, onBack: () -> Unit, onOptions: () -> Uni
 
 fun LazyListScope.queueTab(
     queue: List<String>, videos: List<SavedVideo>, nowId: String?, onOpenVideo: (String) -> Unit, onClear: () -> Unit, onRemove: (String) -> Unit, onMore: (String) -> Unit,
-    onShuffle: () -> Unit = {}, onSave: () -> Unit = {}
+    onShuffle: () -> Unit = {}, onSave: () -> Unit = {},
+    /** Plays the first video waiting, now. */
+    onPlay: () -> Unit = {},
 ) {
     val now = nowId?.let { id -> videos.firstOrNull { it.meta.id == id } }
     if (now != null) {
@@ -673,6 +686,8 @@ fun LazyListScope.queueTab(
     item("q-label") {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             GroupLabel(if (rows.isEmpty()) "Up next" else "Up next \u00b7 ${rows.size}", Modifier.weight(1f))
+            // Nothing playing: one tap starts the queue.
+            if (rows.isNotEmpty() && now == null) RowAction("Play", onPlay)
             if (rows.isNotEmpty()) {
                 androidx.compose.foundation.layout.Box {
                     var menu by remember { mutableStateOf(false) }
@@ -690,7 +705,7 @@ fun LazyListScope.queueTab(
         item("q-empty") {
             EmptyState(
                 androidx.compose.material.icons.Icons.Rounded.QueueMusic, "Nothing is waiting",
-                "Open the \u22ee menu on a video and choose Add to queue. When a video ends, the next one starts.",
+                "Hold a video and tap Queue. When a video ends, the next one starts.",
             )
         }
     }
@@ -791,42 +806,27 @@ fun openVideoNote(ctx: android.content.Context, application: app.marginalia.Marg
 }
 
 
-/** Asks for a name, then makes the playlist. */
-/** Fix a wrong word in the transcript. Empty takes the words out. */
+/** Fix a wrong word in the transcript, in a sheet. Empty takes the words out. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditWordsDialog(words: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(words, androidx.compose.ui.text.TextRange(0, words.length))) }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Edit the transcript") },
-        text = {
+    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    androidx.compose.runtime.LaunchedEffect(Unit) { sheet.awaitOpen(); runCatching { focus.requestFocus() } }
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        Column(
+            Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SheetHeader("Fix the words", subtitle = "Leave it empty to take the words out")
             OutlinedTextField(
-                value = text, onValueChange = { text = it }, shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.focusRequester(focus), maxLines = 4,
+                value = text, onValueChange = { text = it }, shape = RoundedCornerShape(Radius.tile),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus), maxLines = 4,
             )
-            androidx.compose.runtime.LaunchedEffect(Unit) { focus.requestFocus() }
-        },
-        confirmButton = { TextButton(enabled = text.text.trim() != words.trim(), onClick = { onSave(text.text) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-@Composable
-fun NewPlaylistDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("New playlist") },
-        text = {
-            OutlinedTextField(
-                value = name, onValueChange = { name = it }, singleLine = true, shape = RoundedCornerShape(18.dp),
-                placeholder = { Text("For example: Watch this week") },
-            )
-        },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name.trim()) }) { Text("Create") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            PillButton("Save", { onSave(text.text) }, enabled = text.text.trim() != words.trim())
+        }
+    }
 }
 
 /** What happens to a video when its playlist is deleted. */

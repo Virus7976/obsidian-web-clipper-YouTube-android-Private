@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
@@ -113,10 +114,14 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
     /** Null when not picking. Otherwise the videos picked so far, in the order picked. */
     var picked by remember(url) { mutableStateOf<List<String>?>(null) }
     var saving by remember(url) { mutableStateOf<List<app.marginalia.data.VideoMeta>?>(null) }
+    /** Bumped by Try again, to open the channel once more. */
+    var attempt by remember(url) { mutableStateOf(0) }
+    /** The next page of videos failed: the list keeps its place and offers Try again. */
+    var moreFailed by remember(url) { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = picked != null) { picked = null }
 
-    LaunchedEffect(url) {
-        if (cached != null) return@LaunchedEffect
+    LaunchedEffect(url, attempt) {
+        if (cached != null || opened != null) return@LaunchedEffect
         runCatching { ChannelSource.open(app.youtube, url) }
             .onSuccess {
                 opened = it; videos = it.videos; more = it.cursor.next != null
@@ -125,7 +130,13 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
             .onFailure { error = "Could not open that channel. Check your connection." }
     }
 
-    actionsFor?.let { id -> VideoActionsSheet(id, pending = actionsMeta, onDismiss = { actionsFor = null }) }
+    actionsFor?.let { id -> VideoActionsSheet(id, pending = actionsMeta, onSelect = { picked = listOf(id) }, onDismiss = { actionsFor = null }) }
+    val queueOne: (String) -> Unit = { id ->
+        scope.launch {
+            if (app.holdForQueue(id)) { app.queue.add(id); android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show() }
+            else android.widget.Toast.makeText(ctx, "Could not reach YouTube. Try again.", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     val inLibrary = remember(library) { libraryIds(library) }
     val watched = remember(library) { library.filter { it.done }.map { it.meta.id }.toSet() }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -154,6 +165,8 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
 
     val pickToggle: (String) -> Unit = { id -> picked = (picked ?: emptyList()).let { p -> if (id in p) p - id else p + id } }
     val openOrPick: (String) -> Unit = { id -> if (picked != null) pickToggle(id) else nav.openVideo(id) }
+    // Hold opens the video's actions, like everywhere; Select in there starts picking several.
+    val holdOn: (ChannelVideo) -> Unit = { v -> if (picked != null) pickToggle(v.meta.id) else { actionsMeta = v.meta; actionsFor = v.meta.id } }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -212,18 +225,8 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         // One wide button, like YouTube's Subscribe.
-                        if (following) FilledTonalButton(
-                            onClick = { app.subscriptions.remove(o.channel.url); app.feed.forget(o.channel.url) },
-                            modifier = Modifier.fillMaxWidth().height(44.dp), shapes = ButtonDefaults.shapes(),
-                        ) {
-                            Icon(Icons.Rounded.Check, null, Modifier.padding(end = 6.dp)); Text("Following")
-                        } else Button(
-                            onClick = { app.subscriptions.add(o.channel); app.feed.refresh(force = true) },
-                            modifier = Modifier.fillMaxWidth().height(44.dp), shapes = ButtonDefaults.shapes(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface,
-                            ),
-                        ) { Text("Follow") }
+                        if (following) PillButton("Following", { app.subscriptions.remove(o.channel.url); app.feed.forget(o.channel.url) }, tone = PillTone.Quiet)
+                        else PillButton("Follow", { app.subscriptions.add(o.channel); app.feed.refresh(force = true) })
                     }
                 }
                 // The tabs stay at the top while the list scrolls under them.
@@ -275,23 +278,29 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
                         Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { ChannelVideoRow(
                             v, showChannel = false, saved = v.meta.id in inLibrary,
                             onOptions = { actionsMeta = v.meta; actionsFor = v.meta.id },
-                            onQueue = { scope.launch { if (app.holdForQueue(v.meta.id)) { app.queue.add(v.meta.id); android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show() } } },
-                            onLongClick = { pickToggle(v.meta.id) },
+                            onQueue = { queueOne(v.meta.id) },
+                            onLongClick = { holdOn(v) },
                             picked = picked?.let { v.meta.id in it },
                         ) { openOrPick(v.meta.id) } }
                     }
                     if (shown.isEmpty() && !more) item("none") {
                         Text(if (found.isNotEmpty()) "No video matches this filter." else if (query.isBlank()) "No videos found on this channel." else "No video matches \"$query\".", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (more) item("more") {
+                    if (more && moreFailed) item("more-failed") {
+                        ListRow("Could not load the rest", subtitle = "Check your connection.", trailing = { RowAction("Try again", { moreFailed = false }) })
+                    } else if (more) item("more") {
                         // Reaching the end of the list asks for the next page.
                         LaunchedEffect(videos.size) {
                             if (!loadingMore) {
                                 loadingMore = true
-                                val next = runCatching { ChannelSource.more(app.youtube, o.channel, o.cursor) }.getOrDefault(emptyList())
-                                videos = (videos + next).distinctBy { it.meta.id }
-                                more = o.cursor.next != null && next.isNotEmpty()
-                                app.channelPages[url]?.let { it.videos = videos; it.more = more }
+                                runCatching { ChannelSource.more(app.youtube, o.channel, o.cursor) }
+                                    .onSuccess { next ->
+                                        videos = (videos + next).distinctBy { it.meta.id }
+                                        more = o.cursor.next != null && next.isNotEmpty()
+                                        app.channelPages[url]?.let { it.videos = videos; it.more = more }
+                                    }
+                                    // Offline: keep the place in the list, so Try again carries on from it.
+                                    .onFailure { moreFailed = true }
                                 loadingMore = false
                             }
                         }
@@ -307,7 +316,7 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
                             items(rows.size, key = { "sr$it" }) { r ->
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     rows[r].forEach { v ->
-                                        ShortTile(v, Modifier.weight(1f), picked?.let { v.meta.id in it }, onLongClick = { pickToggle(v.meta.id) }) { openOrPick(v.meta.id) }
+                                        ShortTile(v, Modifier.weight(1f), picked?.let { v.meta.id in it }, onLongClick = { holdOn(v) }) { openOrPick(v.meta.id) }
                                     }
                                     repeat(3 - rows[r].size) { Spacer(Modifier.weight(1f)) }
                                 }
@@ -326,7 +335,7 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
                                 ChannelVideoRow(
                                     v, showChannel = false, saved = v.meta.id in inLibrary,
                                     onOptions = { actionsMeta = v.meta; actionsFor = v.meta.id },
-                                    onLongClick = { pickToggle(v.meta.id) },
+                                    onLongClick = { holdOn(v) },
                                     picked = picked?.let { v.meta.id in it },
                                 ) { openOrPick(v.meta.id) }
                             }
@@ -338,7 +347,10 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
                             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
                         }
                         load.error && load.videos.isEmpty() && load.playlists.isEmpty() -> item("terr") {
-                            Text("Could not load this tab. Check your connection.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error)
+                            EmptyState(
+                                Icons.Rounded.CloudOff, "Could not load this tab", "Check your connection.",
+                                action = "Try again", onAction = { tabLoads.remove(tab.kind); loadTab(tab) },
+                            )
                         }
                         load.videos.isEmpty() && load.playlists.isEmpty() -> item("tnone") {
                             Text("Nothing here yet.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -347,7 +359,10 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
                 }
             } else item("wait") {
                 Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
-                    if (error != null) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error) else LoadingIndicator()
+                    if (error != null) EmptyState(
+                        Icons.Rounded.CloudOff, "Could not open this channel", "Check your connection.",
+                        action = "Try again", onAction = { error = null; attempt++ },
+                    ) else LoadingIndicator()
                 }
             }
         }

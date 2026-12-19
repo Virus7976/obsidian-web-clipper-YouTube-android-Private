@@ -16,6 +16,7 @@ import app.obsi.core.share.*
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -98,6 +99,8 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
     val scheme = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf<HitKind?>(null) }
+    /** Hold on a video's row opens its actions, like everywhere. */
+    var actionsFor by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     LaunchedEffect(Unit) { sheet.awaitOpen(); runCatching { focus.requestFocus() } }
@@ -143,17 +146,7 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
 
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
-            OutlinedTextField(
-                value = query, onValueChange = { query = it; filter = null },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus),
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear") } },
-                placeholder = { Text("Search videos, highlights, notes", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                shape = MaterialTheme.shapes.extraLarge,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { shown.firstOrNull()?.let { open(it) } }),
-            )
+            SearchField(query, { query = it; filter = null }, "Search videos, highlights, notes", Modifier.focusRequester(focus))
 
             if (query.isNotBlank() && counts.size > 1) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -174,6 +167,7 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
                     onClearRecent = { app.settings.update { s -> s.copy(recentSearches = emptyList()) } },
                     videosWithHighlights = videos,
                     onOpen = ::open,
+                    onHold = { actionsFor = it },
                 )
             } else if (shown.isEmpty() && others.isEmpty() && !Meaning.offered(query) && !Dictionary.isWord(query)) {
                 Text(
@@ -192,13 +186,14 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
                     lookUpWord(query)
                     // Keys must never repeat, or the list crashes: the same word twice in one caption line is two hits.
                     items(shown.distinctBy { it.key }, key = { it.key }) { h ->
-                        HitRow(h) { open(h) }
+                        HitRow(h, onLongClick = h.videoId.takeIf { it.isNotEmpty() }?.let { id -> { actionsFor = id } }) { open(h) }
                     }
                     otherAppsResults(others, query)
                 }
             }
         }
     }
+    actionsFor?.let { id -> VideoActionsSheet(id, onDismiss = { actionsFor = null }) }
 }
 
 private fun kindLabel(k: HitKind) = when (k) {
@@ -216,6 +211,7 @@ private fun EmptyState(
     onClearRecent: () -> Unit,
     videosWithHighlights: List<app.marginalia.data.SavedVideo>,
     onOpen: (Hit) -> Unit,
+    onHold: (String) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     // The newest highlights, so the box is useful before you type anything.
@@ -251,7 +247,7 @@ private fun EmptyState(
                     style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant,
                 )
             }
-            items(latest.distinctBy { it.key }, key = { "l" + it.key }) { h -> HitRow(h) { onOpen(h) } }
+            items(latest.distinctBy { it.key }, key = { "l" + it.key }) { h -> HitRow(h, onLongClick = { onHold(h.videoId) }) { onOpen(h) } }
         } else if (recent.isEmpty()) {
             item("none") {
                 Text(
@@ -264,10 +260,13 @@ private fun EmptyState(
 }
 
 @Composable
-private fun HitRow(h: Hit, onClick: () -> Unit) {
+private fun HitRow(h: Hit, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongClick?.let { go ->
+            { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); go() }
+        }, onClick = onClick).padding(horizontal = 20.dp, vertical = 9.dp),
         verticalAlignment = Alignment.Top,
     ) {
         when (h.kind) {

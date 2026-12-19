@@ -67,6 +67,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -148,12 +149,13 @@ fun HomeScreen(
     androidx.compose.runtime.LaunchedEffect(Unit) { ReelLibrary.load(ctx) }
     // Only which video plays. The position changes five times a second and must not redraw this list.
     val nowId by remember { app.player.state.map { it.videoId }.distinctUntilChanged() }.collectAsState(app.player.state.value.videoId)
+    // Which videos have their audio on the phone, for the Offline filter.
+    val savedAudio by app.audio.saved.collectAsState()
 
     var addOpen by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var actionsMeta by remember { mutableStateOf<VideoMeta?>(null) }
-    var newPlaylistOpen by remember { mutableStateOf(false) }
     var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var feedFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("all") }
     /** Null when not picking. Otherwise the feed videos picked so far, in the order picked. */
@@ -348,7 +350,7 @@ fun HomeScreen(
                     if (app.holdForQueue(id)) {
                         app.queue.add(id)
                         android.widget.Toast.makeText(ctx, "Added to the queue.", android.widget.Toast.LENGTH_SHORT).show()
-                    }
+                    } else android.widget.Toast.makeText(ctx, "Could not reach YouTube. Try again.", android.widget.Toast.LENGTH_SHORT).show()
                 } },
                 onOpenVideo = onOpen, onOpenChannel = nav.openChannel,
                 onFind = { addInitial = null; addOpen = true },
@@ -372,6 +374,7 @@ fun HomeScreen(
                 onRemove = { app.queue.remove(it) },
                 onMore = { actionsInPlaylist = false; actionsFor = it },
                 onShuffle = { app.queue.putFirst(queue.shuffled()) },
+                onPlay = { queue.firstOrNull { app.library.get(it) != null }?.let { id -> app.queue.remove(id); onOpen(id) } },
                 onSave = { feedSaving = queue.mapNotNull { id -> videos.firstOrNull { it.meta.id == id }?.meta } },
             )
 
@@ -395,7 +398,7 @@ fun HomeScreen(
                 val top = PlaylistTree.sorted(playlists, PlaylistTree.children(playlists, ""), settings.playlistSort) { id -> app.library.get(id)?.playedAt ?: 0L }
                 item("pl-label") { SectionHeader("Playlists", PlaylistTree.lists(playlists).size, limit = 3) { plUi.folder = ""; page = "playlists" } }
                 items(top.take(3), key = { "pc" + it.id }) { p ->
-                    PlaylistLine(p, videos, if (p.folder) PlaylistTree.countLabel(playlists, p.id) else null) {
+                    PlaylistLine(p, videos, if (p.folder) PlaylistTree.countLabel(playlists, p.id) else null, onLongClick = { plUi.optionsFor = p.id }) {
                         if (p.folder) { plUi.folder = p.id; page = "playlists" } else openPlaylist = p.id
                     }
                 }
@@ -435,17 +438,17 @@ fun HomeScreen(
                         // The sort that is on reverses. A new one starts the normal way round.
                         onSort = { s -> app.settings.update { it.copy(librarySort = s, librarySortReversed = s == it.librarySort && !it.librarySortReversed) } },
                         filter = filter, onFilter = { filter = it },
-                        hideDone = settings.hideDone, onHideDone = { on -> app.settings.update { it.copy(hideDone = on) } },
-                        onSelect = { libPicked = emptyList() },
+                        hideDone = settings.hideDone, onHideDone = { on -> if (on != settings.hideDone) app.settings.update { it.copy(hideDone = on) } },
+                        saved = savedAudio,
                     )
                 }
-                val everything = searching || filter.category != null || filter.tag != null
-                val shownAll = libraryVideos.filter { (everything || !it.pinned) && (!settings.hideDone || !it.done) && filter.matches(it) && it.matchesQuery(query) }.sortedBy(settings.librarySort, settings.librarySortReversed)
+                val everything = searching || filter.active
+                val shownAll = libraryVideos.filter { (everything || allVideos || !it.pinned) && (!settings.hideDone || !it.done) && filter.matches(it, savedAudio) && it.matchesQuery(query) }.sortedBy(settings.librarySort, settings.librarySortReversed)
                 val shown = if (allVideos || searching) shownAll else shownAll.take(5)
                 val more: (String) -> Unit = { actionsInPlaylist = false; actionsFor = it }
                 if (libraryVideos.isEmpty()) {
-                    item("empty") { EmptyShelf() }
-                } else if (shown.isEmpty() && !searching && libraryVideos.all { it.pinned } && filter.category == null && filter.tag == null) {
+                    item("empty") { EmptyShelf(onAdd = { addInitial = null; addOpen = true }, onLinkVault = if (!VaultNotes.hasVault(settings)) onSettings else null) }
+                } else if (shown.isEmpty() && !searching && libraryVideos.all { it.pinned } && !filter.active) {
                     item("all-pinned") { Text("Everything here is pinned. Tap See all above.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 } else if (shown.isEmpty()) {
                     item("none") { Text(if (searching) "Nothing matches \"$query\"." else "Nothing matches this filter.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -463,11 +466,12 @@ fun HomeScreen(
             }
 
             // More, at the end, like a side menu's last group: what you saved and how your week went.
-            // Review has its own tab, so it is not repeated here.
+            // Review has its own tab when that tab is on; with it off, Review is the first row here.
             val savedCount = videos.sumOf { v -> v.highlights.count { it.text.isNotBlank() || it.note.isNotBlank() } }
             if (browsing) item("more") {
                 Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 16.dp)) {
                     Text("More", Modifier.padding(start = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if ("review" !in visibleTabs) ReviewRow(nav.openReview, dueCount)
                     if (movieList.isNotEmpty() || reelTitles.isNotEmpty()) {
                         val watching = movieList.firstOrNull { it.active }
                         ListRow(
@@ -486,10 +490,6 @@ fun HomeScreen(
         }
         }
 
-        if (newPlaylistOpen) NewPlaylistDialog(
-            onDismiss = { newPlaylistOpen = false },
-            onCreate = { name -> app.playlists.create(name); newPlaylistOpen = false },
-        )
         if (plUi.newPlaylist) NameDialog("New playlist", "For example: Watch this week", onDismiss = { plUi.newPlaylist = false }) { name ->
             app.playlists.createIn(name, plUi.folder); plUi.newPlaylist = false
         }
@@ -539,6 +539,13 @@ fun HomeScreen(
                         if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.feed.unhide(id)
                     }
                 }) else null,
+                // Hold opens this sheet everywhere; picking several starts from its Select row.
+                onSelect = when {
+                    actionsFromFeed && showFeed -> ({ feedPicked = listOf(id) })
+                    actionsInPlaylist && openPlaylist != null -> ({ plVideosPicked = listOf(id) })
+                    showLibrary && openPlaylist == null && (page == null || page == "videos") && videos.any { it.meta.id == id && it.inLibrary } -> ({ page = "videos"; libPicked = listOf(id) })
+                    else -> null
+                },
                 onDismiss = { actionsFor = null; actionsFromFeed = false; actionsMeta = null },
             )
         }
@@ -562,7 +569,7 @@ fun HomeScreen(
         // Picking library videos: play, queue, save to a playlist or mark done.
         val pickedLib = libPicked
         PickBar(
-            picking = pickedLib != null && showLibrary && page == null && openPlaylist == null, count = pickedLib?.size ?: 0,
+            picking = pickedLib != null && showLibrary && (page == null || page == "videos") && openPlaylist == null, count = pickedLib?.size ?: 0,
             onCancel = { libPicked = null },
             onQueue = {
                 app.queue.add(*pickedLib.orEmpty().toTypedArray()); libPicked = null
@@ -570,7 +577,7 @@ fun HomeScreen(
             },
             onPlay = { val ids = pickedLib.orEmpty(); libPicked = null; playIds(app, ids)?.let(onOpen) },
             modifier = Modifier.align(Alignment.TopCenter),
-            onSelectAll = { libPicked = (pickedLib.orEmpty() + videos.filter { it.playlistId.isEmpty() && (!settings.hideDone || !it.done) && filter.matches(it) && it.matchesQuery(query) }.map { it.meta.id }).distinct() },
+            onSelectAll = { libPicked = (pickedLib.orEmpty() + videos.filter { it.playlistId.isEmpty() && (!settings.hideDone || !it.done) && filter.matches(it, savedAudio) && it.matchesQuery(query) }.map { it.meta.id }).distinct() },
             onSave = { feedSaving = pickedLib.orEmpty().mapNotNull { id -> app.library.get(id)?.meta } },
             short = true,
             actions = {
@@ -686,76 +693,6 @@ private fun RoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, d
     }
 }
 
-private fun readClipboard(ctx: Context): String? {
-    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    return cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim()
-}
-
-@Composable
-private fun PreviewCard(
-    meta: VideoMeta,
-    pinPlayer: Boolean,
-    highlighting: Boolean,
-    onPin: (Boolean) -> Unit,
-    onHighlighting: (Boolean) -> Unit,
-    onOpen: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp).fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Column {
-            Box {
-                AsyncImage(
-                    model = meta.thumb,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(MaterialTheme.shapes.extraLarge),
-                )
-                if (meta.durationSec > 0) {
-                    Text(
-                        YouTube.formatTime(meta.durationSec.toDouble()),
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)
-                            .clip(RoundedCornerShape(8.dp)).background(Color_scrim).padding(horizontal = 8.dp, vertical = 3.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = androidx.compose.ui.graphics.Color.White,
-                    )
-                }
-            }
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(meta.title, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text(meta.author, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = pinPlayer,
-                        onClick = { onPin(!pinPlayer) },
-                        label = { Text("Show video") },
-                        leadingIcon = { Icon(Icons.Rounded.Videocam, null, Modifier.size(18.dp)) },
-                    )
-                    FilterChip(
-                        selected = highlighting,
-                        onClick = { onHighlighting(!highlighting) },
-                        label = { Text("Highlighting") },
-                        leadingIcon = { Icon(Icons.Rounded.BorderColor, null, Modifier.size(18.dp)) },
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = onOpen, shapes = ButtonDefaults.shapes()) {
-                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Open reader")
-                    }
-                    TextButton(onClick = onDismiss) { Text("Not now") }
-                }
-            }
-        }
-    }
-}
-
-private val Color_scrim = androidx.compose.ui.graphics.Color(0xB3000000)
-
 /**
  * One video in a list: the picture, the title, and one quiet line with what matters about it. The same row
  * in every list on Home, so the page reads as one list. Hold it, or tap the dots, for everything else.
@@ -796,9 +733,12 @@ private fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onClick: () -> Uni
 
 /** One playlist or folder as a list row: its picture, its name, how many. */
 @Composable
-private fun PlaylistLine(p: Playlist, videos: List<SavedVideo>, folderLabel: String? = null, onClick: () -> Unit) {
+private fun PlaylistLine(p: Playlist, videos: List<SavedVideo>, folderLabel: String? = null, onLongClick: () -> Unit, onClick: () -> Unit) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().combinedClickable(onLongClick = {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongClick()
+        }, onClick = onClick).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PlaylistThumb(p, videos, Modifier.width(104.dp))
@@ -809,63 +749,18 @@ private fun PlaylistLine(p: Playlist, videos: List<SavedVideo>, folderLabel: Str
     }
 }
 
+/** The library before anything is in it: what fills it, one way in, and a quiet way to link the vault. */
 @Composable
-private fun EmptyShelf() {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text("Nothing here yet", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "Tap + to paste a link or search YouTube. You can also share a video here from the YouTube app.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+private fun EmptyShelf(onAdd: () -> Unit, onLinkVault: (() -> Unit)?) {
+    Column(Modifier.fillMaxWidth()) {
+        EmptyState(
+            Icons.Rounded.VideoLibrary, "Nothing here yet",
+            "Paste a link, search YouTube, or share a video here from the YouTube app.",
+            action = "Add a video", onAction = onAdd,
         )
+        if (onLinkVault != null) Section("Your notes") { ListRow("Link your vault", icon = Icons.Rounded.Folder, onClick = onLinkVault) }
     }
 }
-
-@Composable
-private fun PlaylistCard(p: Playlist, videos: List<SavedVideo>, folderLabel: String? = null, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    Column(Modifier.width(168.dp).springPress(source).clickable(source, null, onClick = onClick)) {
-        PlaylistThumb(p, videos, Modifier.fillMaxWidth())
-        Text(p.title, Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-        Text(folderLabel ?: if (p.videoIds.isEmpty()) "Empty" else videoCount(p.videoIds.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** One video as a card. Every sideways row uses it, so everything is one size. */
-@Composable
-private fun VideoCard(v: SavedVideo, onMore: (String) -> Unit, pinned: Boolean = false, showProgress: Boolean = false, onClick: () -> Unit) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val source = remember { MutableInteractionSource() }
-    Column(
-        Modifier.width(168.dp).springPress(source).combinedClickable(source, null, onLongClick = {
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onMore(v.meta.id)
-        }, onClick = onClick),
-    ) {
-        Box {
-            AsyncImage(
-                model = v.meta.thumb, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(18.dp)),
-            )
-            if (pinned) Icon(
-                Icons.Rounded.PushPin, null, Modifier.align(Alignment.TopStart).padding(8.dp).size(16.dp),
-                tint = androidx.compose.ui.graphics.Color.White,
-            )
-            if (showProgress && v.meta.durationSec > 0) {
-                val frac = (v.positionSec / v.meta.durationSec).toFloat().coerceIn(0f, 1f)
-                Box(
-                    Modifier.align(Alignment.BottomStart).padding(10.dp).fillMaxWidth().height(4.dp)
-                        .clip(CircleShape).background(androidx.compose.ui.graphics.Color(0x66000000)),
-                ) { Box(Modifier.fillMaxWidth(frac).height(4.dp).background(MaterialTheme.colorScheme.primary)) }
-            }
-        }
-        Text(v.meta.title, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-        Text(v.meta.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 
 /**
  * The tabs, as a floating bar at the bottom, the way Apple's own apps do it: an icon with a small name under
