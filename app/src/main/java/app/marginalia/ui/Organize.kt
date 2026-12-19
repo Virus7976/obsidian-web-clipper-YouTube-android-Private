@@ -161,7 +161,8 @@ fun LibraryControls(
                     LibrarySorts.forEach { (id, label) ->
                         MenuItem(
                             text = { Text(label) }, onClick = { onSort(id); menu = false },
-                            trailingIcon = { if (id == sort) Icon(if (reversed) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, "Tap to reverse", Modifier.size(18.dp)) },
+                            selected = id == sort,
+                            trailingIcon = if (id == sort) ({ Icon(if (reversed) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward, "Tap to reverse", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) }) else null,
                         )
                     }
                 }

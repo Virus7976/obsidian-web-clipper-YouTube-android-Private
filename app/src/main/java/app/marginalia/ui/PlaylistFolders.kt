@@ -277,7 +277,7 @@ private fun PlaylistsHeader(ui: PlaylistsUi, all: List<Playlist>, here: Playlist
                     MenuItem(
                         text = { Text(label) },
                         leadingIcon = { if (id == PlaylistTree.ListSorts.first().first) Icon(Icons.AutoMirrored.Rounded.Sort, null) else Spacer(Modifier.size(20.dp)) },
-                        trailingIcon = { if (sort == id) Icon(Icons.Rounded.Check, "On", tint = MaterialTheme.colorScheme.primary) },
+                        selected = sort == id,
                         onClick = { go { onSort(id) } },
                     )
                 }
