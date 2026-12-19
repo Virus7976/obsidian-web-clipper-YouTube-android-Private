@@ -1,0 +1,7 @@
+- Movies works like your Library now: search, then one chip for what to show (Watched, Watchlist, Series, Quotes, Discover), a sort chip that turns round when you tap it again (last watched, my rating, title, year, length, times watched, quotes), and Posters or Rows.
+- A film's page is calm and grouped, like Reel's page: your stars (halves), Liked, your review and Log a watch in one group, the parents guide as one row, every time you watched it with what you wrote that day, its quotes, and the details from Reel (director, cast, streaming, scores, studio, lists).
+- Series show each season with how many episodes you have seen.
+- The ⋮ menu on a film: Log a watch, Mark quotes, Open note, Trailer, IMDb, Letterboxd, TMDB, Where to watch.
+- Starting a movie is one calm sheet: the film, where it plays, Start.
+- While you watch: one big Mark quote button, the rest as quiet rows. End movie asks "How was it?" at once.
+- A rating or Liked from a film's page goes to Reel on that day's viewing.
