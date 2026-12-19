@@ -62,3 +62,16 @@
 - Changing the note name pattern or folder moves the old note (rename) instead of deleting it; when it cannot be renamed, its text goes into the new note and the old file goes to Obsidian's trash, never deleted for good.
 - Movie note file names are safe on every phone and in links: no # ^ [ ] | or control characters, and long or non-Latin titles are cut cleanly instead of failing to save.
 - A movie note is read again just before it is saved, so an edit made in Obsidian or by Sync a moment earlier is merged, not lost. A note that cannot be read is not written at all.
+- A note written on Windows (or by a plugin that uses Windows line ends) is updated in place: no second block of properties on top, no duplicate note, and its line ends stay as they were.
+- Saving never makes "Title 1.md" for a video that already has a note: the app looks at the vault itself before making a note, even when its list of notes is a minute old or a second phone just got the note through sync.
+- A note moved or renamed in Obsidian is still found by its obsi_id. When it really is gone, Settings › Vaults says "Note not found. Save again?" once.
+- File names work for every title: Chinese, Japanese or emoji titles no longer fail with "Could not create the file", and # ^ [ ] | in a title no longer break links in Obsidian.
+- A note change is never lost: if the app is closed, the phone restarts or the vault cannot be reached, the change waits and is written when the app opens, when you pick the vault again, or after the next save.
+- Settings › Vaults shows one quiet line when notes wait, like "3 notes waiting: vault access lost", with Pick again and Try again. No pop-up at every highlight: "pick your vault folder again" shows once a session.
+- Linking a vault offers "Save N items with highlights but no note", and turns on Save by itself for new users (left alone if you ever set it by hand).
+- Highlights that arrive from your other phone through sync are written to the note by that phone only, so two phones never write the same note.
+- Leaving the app writes the notes that were waiting their few seconds, so nothing is left behind when the phone stops the app.
+- A save from the Save sheet and a save by itself never write the same note at once, and a note changed in Obsidian while the app merges keeps your change.
+- A note is written in one go and read back to check; if the write is cut short, the old text goes back in.
+- Private videos are no longer sent to the AI service or looked up by Find the source, and their notes get nothing new. Settings › Private says notes already in your vault stay there.
+- Messages about saving use one name ("Not saved to Obsidian: …") instead of "Auto-save".
