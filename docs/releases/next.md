@@ -96,3 +96,20 @@
 - New in Settings › Backup › Every day: "Also copy to a folder". Once a week, a backup is also copied to a folder you pick, like an SD card or a cloud folder.
 - The home screen re-sorts the library only when the library changes, not on every redraw, so it stays smooth with a big library.
 - The app no longer checks for updates when only a widget or the player started it. It checks when you open it.
+- Every highlight in a video's note now ends with its own id (^hl-…), so links to it always work and the app always finds it again.
+- Editing a highlight's note, tags or colour, or widening it, now changes that highlight in the note in place instead of adding a second copy.
+- A note you change in the app replaces the note under its quote; a paragraph you wrote yourself stays.
+- Deleting a highlight in the app takes it out of the note. If you wrote your own words in it, it is struck through and marked "(removed in app)" instead, so nothing of yours is lost.
+- A new highlight goes into the note at its place in time, not at the bottom.
+- A highlight whose words also appear somewhere else in the note (the transcript, your own text, the word list) is no longer skipped.
+- Notes made before this update keep working: the first save gives their quotes ids where it finds them for sure, and never doubles a quote.
+- Notes with Windows line ends keep them.
+- Titles and other properties with quotes in them are no longer rewritten on every save.
+- Every video note now has obsi_id, type, app, highlights and updated properties, so it can be found after you rename or move it, and sorted in Bases.
+- Tags with spaces or odd marks are written the way Obsidian reads them ("my tag" becomes #my-tag), in the note and its properties.
+- A note line that starts with # or > stays your words and no longer turns into a heading or a quote.
+- Tags on a highlight with pictures and no note go on the quote's line, not the picture's.
+- A short highlight inside a longer one no longer takes the longer one's AI context.
+- Settings > Layout of each highlight now warns when {text}, {time} or {link} is missing (Clips cannot read the note then) and offers Reset layout.
+- Search across the Obsi apps ignores case and accents, matches the start of words ("art" no longer finds "start"), finds the video's name and place, and #tag matches that tag exactly.
+- The "added to your note" message counts only new highlights, not old quotes that were only given their id.
