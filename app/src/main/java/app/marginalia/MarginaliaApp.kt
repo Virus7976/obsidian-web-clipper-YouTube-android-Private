@@ -173,16 +173,20 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         // The book web: context and links for every highlight, made by AI once you are done. Settings > AI.
         app.obsi.core.ai.HighlightContext.host = object : app.obsi.core.ai.HighlightContext.Host {
             // Private videos never go to the AI service.
+            // Movie quotes get context the same way, from their subtitles (ids "movie:…", see MovieNotes).
             override fun items() = shownVideos().filter { it.highlights.isNotEmpty() }.map { v ->
                 app.obsi.core.ai.HighlightContext.Item(v.meta.id, v.meta.title, v.meta.author, "video", v.highlights, done = v.done, opened = v.playedAt)
-            }
+            } + app.obsi.core.movie.MovieNotes.contextItems(this@MarginaliaApp)
             override fun doc(itemId: String): app.obsi.core.data.TranscriptDoc? {
+                if (app.obsi.core.movie.MovieNote.isMovie(itemId)) return app.obsi.core.movie.MovieNotes.contextDoc(this@MarginaliaApp, itemId, settings.value.lineLength)
                 if (app.obsi.core.lock.PrivateMarks.isPrivate("video", itemId)) return null
                 val v = library.get(itemId) ?: return null
                 val tr = library.loadTranscript(itemId) ?: return null
                 return app.obsi.core.data.TranscriptDoc.build(tr.cues, v.chapters, settings.value.lineLength, false)
             }
             override fun saveWeb(itemId: String, made: Map<String, app.obsi.core.ai.HighlightContext.Made>) {
+                // A movie's note follows through NoteKeeper, which sees its quotes change.
+                if (app.obsi.core.movie.MovieNote.isMovie(itemId)) { app.obsi.core.movie.MovieNotes.saveContext(this@MarginaliaApp, itemId, made); return }
                 val mode = app.obsi.core.ai.HighlightContext.colourMode(this@MarginaliaApp)
                 library.edit(itemId) { x -> x.copy(highlights = x.highlights.map { h ->
                     val m = made[h.id] ?: return@map h
@@ -198,6 +202,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
                 }
             }
             override fun recolour(itemId: String, colours: Map<String, Int>) {
+                if (app.obsi.core.movie.MovieNote.isMovie(itemId)) { app.obsi.core.movie.MovieNotes.recolour(this@MarginaliaApp, itemId, colours); return }
                 library.edit(itemId) { x -> x.copy(highlights = x.highlights.map { h ->
                     val c = colours[h.id] ?: return@map h
                     h.copy(color = c, colourIdea = -1, colourWas = -1)
@@ -210,9 +215,9 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
                         .getOrElse { app.obsi.core.obsidian.AutoSave.NOT_SAVED + (it.message ?: "something went wrong.") })
                 }
             }
-            override fun knownTags() = shownVideos().flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+            override fun knownTags() = (shownVideos().flatMap { x -> x.tags + x.highlights.flatMap { it.tags } } + app.obsi.core.movie.MovieNotes.tags(this@MarginaliaApp)).groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
         }
-        app.obsi.core.ai.HighlightContext.start(this, library.videos)
+        app.obsi.core.ai.HighlightContext.start(this, kotlinx.coroutines.flow.merge(library.videos, app.obsi.core.movie.Movies.store(this).movies))
         // Find the source: who first said a quote heard in a mix. Wikiquote, then YouTube's captions. See SourceFinder.
         app.obsi.core.source.SourceFinder.host = object : app.obsi.core.source.SourceFinder.Host {
             // Private videos are never looked up on the web.
@@ -269,12 +274,22 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         appScope.launch(kotlinx.coroutines.Dispatchers.Main) { queue.ids.collect { player.queueChanged(); dropUnusedQueued(it) } }
         // Save by itself at the first highlight, and keep clipped notes up to date. See NoteKeeper.
         // Private videos are left out: making a video private stops new writes to its note.
+        // Movies are in the same list (ids "movie:…"): a quote saved while watching gets its note the same way.
         app.obsi.core.data.NoteKeeper.watch(
             appScope,
-            library.whenRead.map { l -> l.withoutPrivate("video") { it.meta.id }.map { app.obsi.core.data.NoteKeeper.Item(it.meta.id, it.highlights, it.clippedAt) } },
+            kotlinx.coroutines.flow.combine(
+                library.whenRead.map { l -> l.withoutPrivate("video") { it.meta.id }.map { app.obsi.core.data.NoteKeeper.Item(it.meta.id, it.highlights, it.clippedAt) } },
+                app.obsi.core.movie.Movies.store(this).movies,
+            ) { videos, movies -> videos + app.obsi.core.movie.MovieNotes.keeperItems(movies) },
             { settings.value },
-            update = { id -> app.marginalia.obsidian.AutoClip.run(this@MarginaliaApp, id, onlyExisting = true) },
-            first = { id -> autoClip(id, quiet = true) },
+            update = { id ->
+                if (app.obsi.core.movie.MovieNote.isMovie(id)) app.obsi.core.movie.MovieNotes.run(this@MarginaliaApp, app.obsi.core.movie.MovieNote.movieId(id), onlyExisting = true)
+                else app.marginalia.obsidian.AutoClip.run(this@MarginaliaApp, id, onlyExisting = true)
+            },
+            first = { id ->
+                if (app.obsi.core.movie.MovieNote.isMovie(id)) appScope.launch { app.obsi.core.movie.MovieNotes.save(this@MarginaliaApp, app.obsi.core.movie.MovieNote.movieId(id)) }
+                else autoClip(id, quiet = true)
+            },
             waitingFile = java.io.File(filesDir, "notes-waiting.json"),
         )
         // The place goes to its own small file, not into the whole library each time. See Library.setPlace.
