@@ -73,3 +73,5 @@
 - New Settings › Queue: "When you add to the queue": Add to end (the default, as before) or Play next.
 - A queued video's menu has Play next, Move up, Move to end and Remove from queue.
 - Adding a video that is already queued moves it instead of leaving it where it was.
+- Find the source no longer names words from a video title, like "En Vivo", as the source.
+- Edit this watch says plainly that a deleted watch stays in Reel.
