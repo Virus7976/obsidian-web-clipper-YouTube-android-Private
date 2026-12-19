@@ -28,3 +28,8 @@
 - Category and tags moved to More › Edit details, so the menu never has a text box.
 - Saving audio for offline is a row under More that shows how far it is, the size once saved, or that the last try failed.
 - A playlist's menu: Play all, Play all next, Add all to queue, More; Delete at the bottom. Shuffle, sort, cover, rename, move, duplicate, share and private are under More.
+- A YouTube link with a time (t=90, t=1m30s, start=90, also youtu.be and music.youtube.com) now opens the video at that second, not at the start.
+- New note links: obsitube://watch?v=<id>&t=<second> opens the video at that second, and obsitube://movie/<id> opens the film's page in Movies. Tapped while the app is open, they go straight there.
+- Settings › Obsidian › Links in your notes: "Open YouTube links here" shows whether Android lets ObsiTube open youtube.com links, and opens the system page to turn it on. It is also offered on the vault page of the first-run steps.
+- Templates can use {{appLink}}: a link that opens the video in ObsiTube on the phone.
+- Notes still write the youtube.com link for each highlight, so links keep working on a computer.
