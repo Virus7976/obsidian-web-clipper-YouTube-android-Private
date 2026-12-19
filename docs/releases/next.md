@@ -40,3 +40,10 @@
 - More like this works with no TMDB key.
 - Playlists and folders have Move up and Move down in their hold menu. Each tap moves it one place and the menu stays open. It shows only when the list is in Your order.
 - A trailer you open from Movies no longer goes into your library, even if you watch it to the end. It stays only if you highlight, clip, pin or tag it.
+- Find the source: hold a highlight in Highlights (or tap ⋮ on it, or the globe button in the note bar) and pick Find the source. The app looks the words up on Wikiquote and YouTube and names who first said them, like The Simpsons or Steve Jobs, not the motivation mix you heard them in.
+- The answer shows in a small sheet with Use this and Not right. Not right is remembered: that name and that video never come back for this highlight, and the sheet looks for the next one.
+- A video only counts as the original when its captions really say the words. Its link opens at the second they are said.
+- Quotes in motivational mixes, "best quotes" videos, speech compilations and the like are looked up by themselves in the background, a few at a time. So are highlights in quote marks or with "— Name" after them.
+- Under each quote: "— The Simpsons · 1:23". Tap it to open the original video at that second, or the Wikiquote page. A guess reads "Maybe: …" and is never written into your notes.
+- Your notes become a web: the highlight's context in its note says "Source: [[The Simpsons]]" with a link to the original video, and each source gets its own note in Obsi/Sources, listing every quote from it in every Obsi app with a link back to each highlight.
+- Search finds a highlight by who said it: type "simpsons" to find a Simpsons line.
