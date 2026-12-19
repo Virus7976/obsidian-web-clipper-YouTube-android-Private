@@ -39,3 +39,4 @@
 - Watch trailer works with no TMDB key: the app finds the trailer on YouTube and plays it here.
 - More like this works with no TMDB key.
 - Playlists and folders have Move up and Move down in their hold menu. Each tap moves it one place and the menu stays open. It shows only when the list is in Your order.
+- A trailer you open from Movies no longer goes into your library, even if you watch it to the end. It stays only if you highlight, clip, pin or tag it.
