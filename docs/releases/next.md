@@ -1,0 +1,9 @@
+- Movies: Discover never ends. Scroll down for more rows, and scroll a row sideways for more films, like Reel.
+- Movies: Discover has many more rows: more like films you loved, in cinemas now, your genres, your genres by decade, the best of each year, series, and hidden gems.
+- Movies: New picks (the arrows at the top of Discover) gives you a fresh set of films.
+- Movies: hold a film in Discover and tap Not interested. It does not come back.
+- Movies: opening a film and going back no longer reloads the page. Your place, your tab and the Discover rows stay as you left them.
+- Movies: each view (Watched, Watchlist, Discover…) keeps its own scroll place.
+- Movies: the IMDb rating shows on every film page, with the number of votes.
+- Movies: films you have not rated yet show their IMDb rating under the poster, in Discover, search, the watchlist and More like this.
+- Movies: Discover shows grey placeholders while it loads, so nothing jumps.
