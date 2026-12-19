@@ -83,3 +83,16 @@
 - Picking the vault folder now checks it is an Obsidian vault. If it is not, it says so and offers Pick again or Use anyway.
 - The vault step of the first-run guide tells people without Obsidian that their highlights stay in the app and can be shared or exported, with a Get Obsidian link.
 - Importing clipper settings no longer freezes the screen while the file is read.
+- Lighter on the battery: the home screen no longer keeps the display at its fastest refresh rate (the pull-to-refresh character only moves while you pull or it loads), and the seek bar only pulses while a video is loading.
+- The playing place is saved to its own small file. The whole library and its backup copy are no longer rewritten every 45 seconds while something plays.
+- Context and Find the source no longer re-check every highlight each time the playing place is saved, and no longer wake the phone every hour in the background. They look again when you open the app, at most every 6 hours.
+- Time for Stats is counted from play to pause, and saved on pause and every 5 minutes, not every 15 seconds.
+- Widgets no longer wake every hour or start the other Obsi apps. They update when you leave an app, and once as the day turns over.
+- If your library file can't be read, nothing is saved over it. A copy is kept and a message tells you how to put a backup back. (Before, the next save could wipe the library.)
+- Typing a note or a category saves once, a moment after you stop, not at every pause.
+- Transcripts are written whole or not at all, so a phone that dies mid-save never leaves half a transcript.
+- The sync file in your vault leaves out descriptions and chapters (YouTube gives them again), so it is much smaller and quicker to write.
+- Backups now say which files were too big and were left out. Books can be up to 200 MB. Film names you made private, PDF pages and source-finder history are now included.
+- New in Settings › Backup › Every day: "Also copy to a folder". Once a week, a backup is also copied to a folder you pick, like an SD card or a cloud folder.
+- The home screen re-sorts the library only when the library changes, not on every redraw, so it stays smooth with a big library.
+- The app no longer checks for updates when only a widget or the player started it. It checks when you open it.
