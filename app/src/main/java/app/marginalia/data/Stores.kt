@@ -28,8 +28,8 @@ class Library(private val context: Context) :
     JsonFileStore<List<SavedVideo>>(File(context.filesDir, "library.json")) {
     /**
      * The file is read off the main thread, so a big library does not hold up the app's start. [videos]
-     * is empty until then and [loaded] turns true. Everything that reads or changes the list by code
-     * waits for the read first, so nothing is ever saved over the file before it has been read.
+     * is empty until then and [loaded] turns true. Reading the list by code waits for the read first; a
+     * change waits in [early] and is put in after it, so nothing is ever saved over the file before it has been read.
      */
     private val ready = java.util.concurrent.CountDownLatch(1)
     private val _state = MutableStateFlow<List<SavedVideo>>(emptyList())
@@ -66,7 +66,8 @@ class Library(private val context: Context) :
                 if (changed) persist(_state.value)
                 // Places the library file already has, or of videos no longer in it, are not needed twice.
                 val inFile = read.orEmpty().associateBy { it.meta.id }
-                places.prune { id, p -> inFile[id]?.let { p.at > it.playedAt } ?: (id in index()) }
+                val have = _state.value.mapTo(HashSet()) { it.meta.id }
+                places.prune { id, p -> inFile[id]?.let { p.at > it.playedAt } ?: (id in have) }
             } finally {
                 ready.countDown()
                 synchronized(early) { _loaded.value = true }
