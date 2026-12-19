@@ -5,3 +5,4 @@
 - Starting a movie is one calm sheet: the film, where it plays, Start.
 - While you watch: one big Mark quote button, the rest as quiet rows. End movie asks "How was it?" at once.
 - A rating or Liked from a film's page goes to Reel on that day's viewing.
+- Picking the movie shows each film's poster, so the right one is plain at a glance.
