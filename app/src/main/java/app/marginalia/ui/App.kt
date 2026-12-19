@@ -2,6 +2,7 @@ package app.marginalia.ui
 
 import app.obsi.core.movie.Movies as ObsiMovies
 import app.obsi.core.movie.MovieMarker
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Movie
 import app.obsi.core.widget.WidgetActions
 
@@ -243,7 +244,7 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                             onEditTemplate = { stack.add(Screen.Template(it)) },
                             appPages = listOf(
                                 SettingsEntry("movies", "Movie quotes", "Mark quote button, subtitles", androidx.compose.material.icons.Icons.Rounded.Movie),
-                                SettingsEntry("audio", "Saved audio", "Room it takes, remove", androidx.compose.material.icons.Icons.Rounded.DownloadDone),
+                                SettingsEntry("audio", "Saved audio", "Room it takes, remove", androidx.compose.material.icons.Icons.Rounded.Download),
                             ),
                             onAppPage = { if (it == "movies") stack.add(Screen.MovieSettings) else if (it == "audio") stack.add(Screen.SavedAudio) },
                         )
