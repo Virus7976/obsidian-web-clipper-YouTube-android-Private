@@ -29,3 +29,8 @@
 - Forgot your PIN? Confirm it is you with the phone's screen lock, then set a new one. Private things stay private.
 - New setting: Lock the whole app. It asks for the lock each time you open ObsiTube.
 - Private follows you to your other phones through sync, and comes back with a backup.
+- Movies: Discover works with no key at all. With no TMDB key, its rows come from IMDb, and they still never end.
+- Movies: search finds films and series with no key, from IMDb. With a TMDB key, search now finds series too.
+- Movies: IMDb ratings show with no key, even for films from your Reel notes.
+- Movies: More like this works with no key.
+- Home: the Movies row always opens your movie library, also while a film is on. The film you are watching is at the top of it.
