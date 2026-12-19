@@ -9,3 +9,7 @@
 - Settings › Movie quotes › Apps it watches: pick any app.
 - Fix: the End button on a movie no longer squeezes to one letter per line.
 - Needs Reel 0.9.84 (released) on the computer.
+- Every ⋮ menu is now a round floating card with a thin edge and taller rows that are easier to tap.
+- In a sort or pick-one menu, your current pick is a soft tinted pill with a check.
+- Sheets have their title in the middle, and a yes-or-no step uses big round buttons.
+- Picks in Settings (like the reading font) are soft pills, tinted when picked.
