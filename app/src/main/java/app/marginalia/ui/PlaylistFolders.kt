@@ -31,6 +31,8 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checklist
@@ -399,6 +401,10 @@ fun PlaylistOptionsSheet(id: String, ui: PlaylistsUi, inside: Boolean, onOpen: (
     val scheme = MaterialTheme.colorScheme
     val ids = PlaylistTree.videoIds(all, p.id)
     val where = PlaylistTree.where(all, p.id)
+    val settings by app.settings.state.collectAsState()
+    // What sits beside it of its kind, for Move up and Move down. Only in your own order: a sort would undo it.
+    val row = PlaylistTree.children(all, PlaylistTree.parentOf(all, p)).filter { it.folder == p.folder }
+    val at = row.indexOfFirst { it.id == p.id }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
         SheetPages(step, onBack = back) { page ->
             when (page) {
@@ -429,6 +435,11 @@ fun PlaylistOptionsSheet(id: String, ui: PlaylistsUi, inside: Boolean, onOpen: (
                     GroupCard {
                         ListRow(Icons.Rounded.Edit, "Rename") { step = "rename" }
                         ListRow(Icons.AutoMirrored.Rounded.DriveFileMove, "Move to a folder", subtitle = where.ifEmpty { "Now at the top" }) { step = "move" }
+                        // One thumb, no dragging: each tap moves it one place, and the sheet stays open for the next.
+                        if (settings.playlistSort.isEmpty() && row.size > 1) {
+                            if (at > 0) ListRow(Icons.Rounded.ArrowUpward, "Move up", subtitle = "${at + 1} of ${row.size}") { app.playlists.editAll { PlaylistTree.moveBy(it, p.id, -1) } }
+                            if (at in 0 until row.size - 1) ListRow(Icons.Rounded.ArrowDownward, "Move down", subtitle = if (at > 0) null else "${at + 1} of ${row.size}") { app.playlists.editAll { PlaylistTree.moveBy(it, p.id, 1) } }
+                        }
                         if (p.folder) ListRow(Icons.Rounded.CreateNewFolder, "New folder inside") {
                             ui.folder = p.id; ui.newFolder = true; onDismiss()
                         }
