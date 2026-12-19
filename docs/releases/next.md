@@ -113,3 +113,12 @@
 - Settings > Layout of each highlight now warns when {text}, {time} or {link} is missing (Clips cannot read the note then) and offers Reset layout.
 - Search across the Obsi apps ignores case and accents, matches the start of words ("art" no longer finds "start"), finds the video's name and place, and #tag matches that tag exactly.
 - The "added to your note" message counts only new highlights, not old quotes that were only given their id.
+- Notifications look like the app: its own mark as the small icon (the media card too) and the accent of your theme.
+- Tapping a job notice opens the thing it is about (the article or video getting context or saved audio), not the home screen.
+- A job you started and are waiting on (context you asked for, an update you chose to install) shows as a Live Update on Android 16: a chip in the status bar with how far it is.
+- "Done" notices go away by themselves after an hour; the daily Review nudge after 12 hours.
+- A locked phone no longer shows highlights or titles in notifications, only the app and how a job stands.
+- Widgets wear the theme you picked in the app (palette, accent, light or dark), follow the phone's dark mode live when the app is on Auto, and have the phone's own widget corners (Android 12 and up).
+- Long-press the app icon: Continue (what you opened last), Add, Review, Search and Look up a word. Each can be dragged onto the home screen.
+- Fixed: the daily Review nudge and the movie quotes notification used the same slot and replaced each other.
+- Saving audio for offline shares the "Background work" notification channel; tapping it opens the video being saved.
