@@ -11,3 +11,5 @@
 - Movie settings now hold where quote notes go and how they are named, and Reel's film, series and poster folders. Reel changes its folders the next time Obsidian opens.
 - Taking Liked off a film now takes it off in Reel too.
 - Episodes you watch are ticked in Reel.
+- Highlights: holding a highlight opens its actions (Select, Memorize, Note, Tags, Colour, Copy, Share, Delete). A picked highlight is shaded instead of outlined.
+- First run: the steps use the same buttons and cards as the rest of the app. Picking a different vault folder now really switches to it. The permissions step asks only for notifications and running in the background. The lock screen and update installs are asked for when you first use them.
