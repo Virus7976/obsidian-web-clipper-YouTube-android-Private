@@ -138,6 +138,9 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
             { app.marginalia.data.syncedVideos(library.videos.value) },
             { library.replaceAll(app.marginalia.data.mergeSynced(it, library.videos.value)) },
             library.videos.map { app.marginalia.data.syncedVideos(it) }.distinctUntilChanged(),
+            // A highlight made on one phone is kept when another phone played the video later.
+            combine = { newer, older -> app.marginalia.data.combineSynced(newer, older) },
+            quiet = { app.marginalia.data.quietForSync(it) },
         ))
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("channels", app.marginalia.data.Channel.serializer(), { it.url }, { subscriptions.all.value }, { subscriptions.replaceAll(it) }, subscriptions.all))
         app.obsi.core.share.DeviceSync.start(this)

@@ -65,6 +65,11 @@ data class SavedVideo(
     val playedAt: Long = 0L,
     /** How many times it played to the end. */
     val reads: Int = 0,
+    /**
+     * Highlights removed here, by id, with when. Another phone joins its copy of this video with ours
+     * (see [combineSynced]); without these marks its old copy would bring a removed highlight back.
+     */
+    val goneHighlights: Map<String, Long> = emptyMap(),
 ) {
     val done: Boolean get() = doneAt > 0
 
@@ -104,6 +109,54 @@ fun mergeSynced(incoming: List<SavedVideo>, local: List<SavedVideo>): List<Saved
     val ids = incoming.mapTo(HashSet()) { it.meta.id }
     return incoming + local.filter { it.playlistId == SavedVideo.QUEUE_ONLY && it.meta.id !in ids }
 }
+
+/** How long a removal mark of a highlight is kept: long after every phone has synced it. */
+private const val KEEP_GONE_MS = 180L * 24 * 60 * 60 * 1000
+
+/**
+ * [new] with removal marks for the highlights it no longer has from [old], and without marks for any
+ * that came back (an undo). So a removal reaches the other phones, and an undone one does not.
+ */
+fun withGoneMarks(old: SavedVideo?, new: SavedVideo, now: Long): SavedVideo {
+    if (old == null || old.highlights === new.highlights) return new
+    val have = new.highlights.mapTo(HashSet()) { it.id }
+    val removed = old.highlights.filter { it.id !in have }.map { it.id }
+    val back = new.goneHighlights.keys.filter { it in have }
+    if (removed.isEmpty() && back.isEmpty()) return new
+    return new.copy(goneHighlights = new.goneHighlights - back.toSet() + removed.associateWith { now })
+}
+
+/**
+ * Two phones' copies of one video, joined. Nothing is lost because the other phone played the video
+ * later: highlights are joined by id (the newer copy's version of each wins, a removal mark wins over
+ * both), the place is the one from the copy that played last, and the rest comes from [newer].
+ * The same on every phone, whichever runs it.
+ */
+fun combineSynced(newer: SavedVideo, older: SavedVideo): SavedVideo {
+    val gone = HashMap(older.goneHighlights).apply { newer.goneHighlights.forEach { (id, at) -> if (at > (this[id] ?: 0L)) this[id] = at } }
+    val cutoff = maxOf(newer.updatedAt, older.updatedAt, newer.playedAt, older.playedAt) - KEEP_GONE_MS
+    gone.entries.removeAll { it.value < cutoff }
+    val newerIds = newer.highlights.mapTo(HashSet()) { it.id }
+    val onlyOlder = older.highlights.filter { it.id !in newerIds && it.id !in gone }
+    val kept = newer.highlights.filter { it.id !in gone }
+    val highlights = if (onlyOlder.isEmpty()) kept else (kept + onlyOlder).sortedWith(compareBy({ it.startSec }, { it.id }))
+    val place = if (older.playedAt > newer.playedAt) older else newer
+    val clip = if (older.clippedAt > newer.clippedAt) older else newer
+    return newer.copy(
+        highlights = highlights,
+        goneHighlights = gone,
+        positionSec = place.positionSec,
+        playedAt = place.playedAt,
+        reads = maxOf(newer.reads, older.reads),
+        clippedAt = clip.clippedAt,
+        noteVault = clip.noteVault,
+        notePath = clip.notePath,
+        lastClip = clip.lastClip ?: newer.lastClip,
+    )
+}
+
+/** A video without what changes every few seconds while it plays, for deciding when to write the sync file. */
+fun quietForSync(v: SavedVideo): SavedVideo = v.copy(positionSec = 0.0, playedAt = 0L, updatedAt = 0L)
 
 /** [list] with [id] put back at [at], or at the end when the list got shorter. */
 fun insertAt(list: List<String>, id: String, at: Int): List<String> {

@@ -55,8 +55,10 @@ class Library(private val context: Context) :
 
     fun upsert(video: SavedVideo) {
         _state.update { list ->
+            val now = System.currentTimeMillis()
+            val old = list.firstOrNull { it.meta.id == video.meta.id }
             val without = list.filterNot { it.meta.id == video.meta.id }
-            listOf(video.keptIfUsed().copy(updatedAt = System.currentTimeMillis())) + without
+            listOf(withGoneMarks(old, video, now).keptIfUsed().copy(updatedAt = now)) + without
         }
         persist(_state.value)
     }
@@ -74,7 +76,8 @@ class Library(private val context: Context) :
 
     /** Change one video in place without moving it to the top. */
     fun edit(id: String, block: (SavedVideo) -> SavedVideo) {
-        _state.update { list -> list.map { if (it.meta.id == id) block(it).keptIfUsed() else it } }
+        val now = System.currentTimeMillis()
+        _state.update { list -> list.map { if (it.meta.id == id) withGoneMarks(it, block(it), now).keptIfUsed() else it } }
         persist(_state.value)
     }
 
