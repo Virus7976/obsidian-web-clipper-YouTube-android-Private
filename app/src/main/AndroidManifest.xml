@@ -200,5 +200,15 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/obsi_player_widget_info" />
         </receiver>
+        <!-- Pictures it shares, like a movie quote card, from its own cache only. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.pictures"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/picture_paths" />
+        </provider>
     </application>
 </manifest>

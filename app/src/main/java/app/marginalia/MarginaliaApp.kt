@@ -71,6 +71,12 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
     /** A video another Obsi app asked to open, and the second to start at. The app opens it and clears it. */
     val openItem = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, Double>?>(null)
 
+    // A trailer from the movies screen: opened in the player, held, not saved, the same as a shared link.
+    override fun playVideo(context: android.content.Context, videoId: String): Boolean {
+        openItem.value = videoId to -1.0
+        return true
+    }
+
     /** A highlight picked in search: the reader scrolls to it when it opens. Video id and second. */
     val pendingSeek = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, Double>?>(null)
 

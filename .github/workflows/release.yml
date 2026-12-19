@@ -70,6 +70,10 @@ jobs:
       - name: Build
         env:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          # Optional: built-in keys for movie quotes. Empty when the secret is not set.
+          OBSI_TMDB_KEY: ${{ secrets.OBSI_TMDB_KEY }}
+          OBSI_WYZIE_KEY: ${{ secrets.OBSI_WYZIE_KEY }}
+          OBSI_OS_KEY: ${{ secrets.OBSI_OS_KEY }}
         run: |
           set -o pipefail
           ./gradlew :app:assembleRelease --console=plain --no-daemon 2>&1 | tee -a "$RUNNER_TEMP/build.log"

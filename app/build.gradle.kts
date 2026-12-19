@@ -16,6 +16,12 @@ android {
         targetSdk = 36
         versionCode = 169
         versionName = "2.87.0"
+        // Keys for films and subtitles that ship with the app, so movie quotes work with nothing to set up.
+        // They come from GitHub secrets at release time and never live in the repo. Without them the
+        // strings stay empty (obsi-core's obsi_movie_keys.xml) and the user adds a free key once.
+        mapOf("obsi_tmdb_key" to "OBSI_TMDB_KEY", "obsi_wyzie_key" to "OBSI_WYZIE_KEY", "obsi_os_key" to "OBSI_OS_KEY").forEach { (name, env) ->
+            System.getenv(env)?.takeIf { it.isNotBlank() }?.let { resValue("string", name, it.trim()) }
+        }
     }
 
     // The release key never lives in the repo. GitHub passes it in through secrets (see

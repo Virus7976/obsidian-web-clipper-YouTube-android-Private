@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The files the reader hands to other apps: only the ones it made in its own cache. -->
+<paths>
+    <cache-path name="pictures" path="pictures/" />
+    <cache-path name="exports" path="exports/" />
+</paths>
