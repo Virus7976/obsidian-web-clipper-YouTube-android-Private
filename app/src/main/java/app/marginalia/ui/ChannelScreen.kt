@@ -104,7 +104,7 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    // "Added to the queue" with Play next instead and Undo.
+    // A small "Added to queue" or "Playing next" with Undo.
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     QueueAddedHost(app.queue, snackbar)
     val subs by app.subscriptions.all.collectAsState()
@@ -401,7 +401,7 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
             picking = picked != null, count = picked?.size ?: 0,
             onCancel = { picked = null },
             onQueue = { app.queueAll(pickedMetas()); picked = null },
-            onQueueAt = { at -> app.queueAll(pickedMetas(), at); picked = null },
+            onPlayNext = { app.queueAll(pickedMetas(), next = true); picked = null },
             onPlay = { val m = pickedMetas(); picked = null; app.playAll(m)?.let { nav.openVideo(it) } },
             modifier = Modifier.align(Alignment.TopCenter),
             // Select all takes every video on the tab you are looking at.

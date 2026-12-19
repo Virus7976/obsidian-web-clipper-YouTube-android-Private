@@ -145,7 +145,7 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
     var savingAll by remember(listId) { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = picked != null) { picked = null }
     fun toast(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show()
-    // "Added to the queue" with Play next instead and Undo.
+    // A small "Added to queue" or "Playing next" with Undo.
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     QueueAddedHost(app.queue, snackbar)
 
@@ -319,7 +319,7 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
             picking = picked != null, count = picked?.size ?: 0,
             onCancel = { picked = null },
             onQueue = { app.queueAll(pickedMetas()); picked = null },
-            onQueueAt = { at -> app.queueAll(pickedMetas(), at); picked = null },
+            onPlayNext = { app.queueAll(pickedMetas(), next = true); picked = null },
             onPlay = { val m = pickedMetas(); picked = null; app.playAll(m)?.let { nav.openVideo(it) } },
             modifier = Modifier.align(Alignment.TopCenter),
             onSelectAll = { picked = (picked.orEmpty() + shown.map { it.meta.id }).distinct() },

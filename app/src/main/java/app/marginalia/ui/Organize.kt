@@ -28,6 +28,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -229,7 +232,6 @@ fun VideoActionsSheet(
     fun queueAct(block: () -> Unit) { if (inLib) block() else scope.launch { if (app.holdForQueue(videoId)) block() else unreachable() } }
     val nav = LocalNav.current
     var step by remember(videoId) { mutableStateOf<String?>(null) }
-    var queueChoice by remember(videoId) { mutableStateOf(false) }
 
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
     // A deeper step slides in inside this sheet, and gets the whole height.
@@ -256,25 +258,21 @@ fun VideoActionsSheet(
             val isSaved = videoId in saved
             val busy = progress[videoId]
             val inQueue = videoId in queue
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActionTile(Icons.Rounded.PlayArrow, "Play next", false, Modifier.weight(1f)) {
+            // Like a music app: Play next and Add to queue side by side. Each says so in a small notice with Undo.
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val tile = Modifier.weight(1f).fillMaxHeight()
+                ActionTile(Icons.AutoMirrored.Rounded.PlaylistPlay, QueueWords.next, false, tile) {
                     queueAct {
-                        // Nothing playing: "next" is now. Otherwise it goes first in the queue.
+                        // Nothing playing: "next" is now. Otherwise it goes after what you already picked to play next.
                         if (app.player.state.value.videoId == null) { app.queue.remove(videoId); nav.openVideo(videoId) }
-                        // The bar under the screen says so, and offers Add to end and Undo.
-                        else app.queue.playNext(listOf(videoId), tell = true)
+                        else app.queue.playNext(videoId)
                         onDismiss()
                     }
                 }
-                // A tap adds at the place set in Settings › Queue; holding asks where.
-                ActionTile(
-                    Icons.Rounded.QueueMusic, if (inQueue) "In queue" else "Queue", inQueue, Modifier.weight(1f),
-                    onLongClick = { queueChoice = true },
-                ) {
-                    queueAct { if (inQueue) app.queue.remove(videoId) else { app.queue.add(videoId); onDismiss() } }
-                }
+                if (inQueue) ActionTile(Icons.Rounded.Close, QueueWords.remove, true, tile) { app.queue.remove(videoId); onDismiss() }
+                else ActionTile(Icons.Rounded.QueueMusic, QueueWords.add, false, tile) { queueAct { app.queue.add(videoId); onDismiss() } }
                 val later = playlists.firstOrNull { it.id == WATCH_LATER }?.videoIds?.contains(videoId) == true
-                ActionTile(if (later) Icons.Rounded.CheckCircle else Icons.Rounded.WatchLater, if (later) "On the list" else "Watch later", later, Modifier.weight(1f)) {
+                ActionTile(if (later) Icons.Rounded.CheckCircle else Icons.Rounded.WatchLater, if (later) "On the list" else "Watch later", later, tile) {
                     act {
                         if (later) app.playlists.removeVideo(WATCH_LATER, videoId)
                         else {
@@ -292,7 +290,7 @@ fun VideoActionsSheet(
                         videoId in failed -> "Retry"
                         else -> "Save audio"
                     },
-                    isSaved || busy != null, Modifier.weight(1f), busy = busy,
+                    isSaved || busy != null, tile, busy = busy,
                 ) {
                     when {
                         busy != null -> {}
@@ -304,10 +302,6 @@ fun VideoActionsSheet(
                     }
                 }
             }
-            if (queueChoice) QueueChoiceSheet(
-                onPick = { at -> queueAct { app.queue.put(listOf(videoId), at); onDismiss() } },
-                onDismiss = { queueChoice = false },
-            )
             if (isSaved) Text(
                 "Audio is on this phone, ${"%.0f".format(app.audio.sizeMb(videoId))} MB. Tap Offline to remove it.",
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
@@ -329,13 +323,11 @@ fun VideoActionsSheet(
                 ListRow(Icons.Rounded.Add, "Add to library") { act { } }
             }
 
-            // In the queue: move it without dragging, or take it out.
+            // In the queue: move it without dragging. Play next and Remove are the tiles above.
             val qAt = queue.indexOf(videoId)
-            if (qAt >= 0) GroupCard {
-                if (qAt > 0) ListRow(Icons.Rounded.VerticalAlignTop, "Play next") { app.queue.playNext(videoId) }
+            if (qAt >= 0 && queue.size > 1) GroupCard {
                 if (qAt > 0) ListRow(Icons.Rounded.ArrowUpward, "Move up") { app.queue.moveUp(videoId) }
                 if (qAt < queue.size - 1) ListRow(Icons.Rounded.ArrowDownward, "Move to end") { app.queue.moveToEnd(videoId) }
-                ListRow(Icons.Rounded.Close, "Remove from queue") { app.queue.remove(videoId); onDismiss() }
             }
 
             if (onSelect != null) GroupCard {
@@ -513,7 +505,7 @@ private fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
 }
 
-/** One big, rounded button with an icon over a short label. Filled when it is switched on. */
+/** One big, rounded button with an icon over a short label (up to two lines). Filled when it is switched on. */
 @Composable
 private fun ActionTile(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -521,38 +513,29 @@ private fun ActionTile(
     active: Boolean,
     modifier: Modifier = Modifier,
     busy: Float? = null,
-    /** Holding the tile, for a second choice. */
-    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     androidx.compose.material3.Surface(
+        onClick = {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
+            onClick()
+        },
         modifier = modifier,
         shape = RoundedCornerShape(22.dp),
         color = if (active) scheme.primaryContainer else scheme.surfaceContainerHigh,
     ) {
+        // A two-line label makes its row taller; every tile in the row fills that height and keeps its icon centred.
         Column(
-            Modifier.fillMaxWidth()
-                .combinedClickable(
-                    role = androidx.compose.ui.semantics.Role.Button,
-                    onLongClickLabel = if (onLongClick != null) "Choose where" else null,
-                    onLongClick = onLongClick?.let { hold ->
-                        { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); hold() }
-                    },
-                    onClick = {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
-                        onClick()
-                    },
-                )
-                .padding(vertical = 14.dp, horizontal = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Modifier.fillMaxSize().padding(vertical = 14.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
             val tint = if (active) scheme.onPrimaryContainer else scheme.onSurface
             if (busy != null) {
                 if (busy >= 0f) androidx.compose.material3.CircularProgressIndicator(progress = { busy }, modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
                 else androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
             } else Icon(icon, null, Modifier.size(24.dp), tint = tint)
-            Text(label, style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 1)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = tint, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }
@@ -677,9 +660,14 @@ private fun PlaylistHeader(p: Playlist, onBack: () -> Unit, onOptions: () -> Uni
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Play all")
             }
             FilledTonalButton(onClick = {
-                app.queue.add(*p.videoIds.filter { app.library.get(it) != null }.toTypedArray())
+                app.queue.playNext(p.videoIds.filter { app.library.get(it) != null })
             }, shapes = ButtonDefaults.shapes()) {
-                Icon(Icons.Rounded.QueueMusic, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Add to queue")
+                Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(QueueWords.next)
+            }
+            FilledTonalButton(onClick = {
+                app.queue.addToEnd(p.videoIds.filter { app.library.get(it) != null })
+            }, shapes = ButtonDefaults.shapes()) {
+                Icon(Icons.Rounded.QueueMusic, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(QueueWords.add)
             }
             FilledTonalButton(onClick = {
                 app.audio.saveAll(p.videoIds.mapNotNull { id -> app.library.get(id)?.let { id to it.meta.title } })

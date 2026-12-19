@@ -624,10 +624,10 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         metas.forEach { playlists.addVideo(pid, it.id) }
     }
 
-    /** Puts these videos in the queue at [at]: the place set in Settings › Queue unless given. The screen offers the other place. */
-    fun queueAll(metas: List<app.marginalia.data.VideoMeta>, at: QueueAt = queue.defaultAt) {
+    /** Puts these videos in the queue: at the end, or with [next] to play next. The screen says so, with Undo. */
+    fun queueAll(metas: List<app.marginalia.data.VideoMeta>, next: Boolean = false) {
         holdForQueue(metas)
-        queue.put(metas.map { it.id }, at)
+        if (next) queue.playNext(metas.map { it.id }) else queue.addToEnd(metas.map { it.id })
     }
 
     /** The first queued video after [current] that is still in the library: id, title, channel. */
