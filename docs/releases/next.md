@@ -67,3 +67,9 @@
 - A film you stopped part way shows "Watched 5 min of 2 h 7 min · Not finished" with Continue. Hold it to log it as watched or forget it.
 - History: tap or hold any watch to change its day, Rewatch, stars, Liked or review, or to delete it (with Undo).
 - Film page: "Log a watch" is no longer cut off; the last day sits under it.
+- Adding to the queue now shows a bar: "Added to the queue", with "Play next instead" and Undo. After Play next it offers "Add to end instead".
+- Hold Queue in a video's menu to choose: Play next, Add after your picks (several adds keep their order, like Spotify), or Add to end.
+- The pick bars (library, feed, playlists, a channel, a YouTube playlist) and a playlist's "Add all to queue": hold the queue button to choose Play next or Add to end.
+- New Settings › Queue: "When you add to the queue": Add to end (the default, as before) or Play next.
+- A queued video's menu has Play next, Move up, Move to end and Remove from queue.
+- Adding a video that is already queued moves it instead of leaving it where it was.
