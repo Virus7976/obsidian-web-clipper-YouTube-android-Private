@@ -1,2 +1,11 @@
 - Edit this watch and Log a watch look like the rest of the film page: the same rows, a quiet Delete row, no capital headings.
 - Sheet headings are no longer in capitals, like "When" on Mark quotes.
+- Tap someone in a film's cast and their page opens in the app, not in a browser: photo, when and where they were born, what they are known for, their story (tap to read it all), then every film and series they made, newest first.
+- A person's films show IMDb's rating, the year and the role, with a tick for the ones you have watched and a bookmark for your watchlist. Tap one to open it; hold it for the usual actions. Back goes back through each page in order, and the film you came from is where you left it.
+- "Directed by" on a film page opens the director's page too.
+- Open on IMDb or TMDB is in the person page's ⋮ menu, for when you want the website.
+- People open at once the second time and work offline: a page is kept for a week.
+- More like this never ends: keep scrolling sideways and it goes on to similar films, then the same director and actors, then the same genres.
+- Discover rows never end either: when a row's own list runs out it carries on with related films instead of stopping.
+- Scrolling Discover, the library, search and film pages is smooth: IMDb ratings come in with each page of films instead of loading card by card as you scroll, and nothing jumps when a rating, the cast or more films arrive.
+- A film page keeps grey places for the cast, the parents guide and More like this while they load, so the page does not move under your finger.
