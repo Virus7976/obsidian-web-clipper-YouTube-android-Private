@@ -674,7 +674,9 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         }
         val channels = subscriptions.all.value.filter { marks.isPrivate("channel", it.url) }
             .map { app.obsi.core.lock.PrivateItem("channel", it.url, it.name, "Channels", thumb = it.avatar) }
-        return videos + lists + channels
+        // Films and series made private in Movies (their hold menu): the list is made in obsi-core.
+        val films = runCatching { app.obsi.core.ui.PrivateMovies.items(this) }.getOrDefault(emptyList())
+        return videos + lists + channels + films
     }
 
     /** This app's answer when another Obsi app searches. */

@@ -1,5 +1,6 @@
 package app.marginalia.ui
 
+import app.obsi.core.ui.PrivateMovies
 import app.obsi.core.ui.notPrivatePlaylists
 import app.obsi.core.ui.notPrivate
 import app.obsi.core.movie.Movies as ObsiMovies
@@ -502,7 +503,8 @@ fun HomeScreen(
                     if (movieList.isNotEmpty() || reelTitles.isNotEmpty()) {
                         val watching = movieList.firstOrNull { it.active }
                         ListRow(
-                            watching?.label ?: "Movies",
+                            // A private film's name stays out of Home.
+                            watching?.takeIf { !PrivateMovies.isPrivate(it) }?.label ?: "Movies",
                             subtitle = if (watching != null) "Watching now" else null,
                             icon = Icons.Rounded.Movie,
                             value = if (watching == null) glanceCount(movieList.sumOf { it.quotes.size }) else null,

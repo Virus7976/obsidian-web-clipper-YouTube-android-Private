@@ -1,5 +1,6 @@
 package app.marginalia.ui
 
+import app.obsi.core.ui.PrivateMovies
 import app.obsi.core.movie.Movies as ObsiMovies
 import app.obsi.core.movie.MovieMarker
 import androidx.compose.material.icons.rounded.Download
@@ -175,7 +176,12 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
             androidx.compose.runtime.LaunchedEffect(privateAsk) {
                 val p = privateAsk ?: return@LaunchedEffect
                 PrivateUi.opening.value = null
-                if (p.kind == "channel") nav.openChannel(p.id) else nav.openVideo(p.id)
+                when (p.kind) {
+                    "channel" -> nav.openChannel(p.id)
+                    // A film: the Movies screen opens it.
+                    PrivateMovies.KIND -> { PrivateMovies.openFilm.value = p.id; nav.openMovies() }
+                    else -> nav.openVideo(p.id)
+                }
             }
             // The movie notification or the Mark quote tile asked for a movie, or for the start sheet.
             val movieAsk by ObsiMovies.openRequest.collectAsState()
