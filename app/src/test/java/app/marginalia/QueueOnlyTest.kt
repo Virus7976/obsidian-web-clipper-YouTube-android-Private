@@ -22,6 +22,14 @@ class QueueOnlyTest {
         assertEquals("", queued.copy(clippedAt = 5L).keptIfUsed().playlistId)
     }
 
+    @Test fun aTrailerFromMoviesStaysOutEvenWhenWatchedToTheEnd() {
+        val t = queued.copy(playlistId = SavedVideo.TRAILER)
+        assertEquals(SavedVideo.TRAILER, t.copy(positionSec = 590.0, doneAt = 5L).keptIfUsed().playlistId)
+        assertEquals("", t.copy(highlights = listOf(Highlight("h", 1.0, 2.0, "x"))).keptIfUsed().playlistId)
+        assertEquals("", t.copy(tags = listOf("film")).keptIfUsed().playlistId)
+        assertEquals(false, t.inLibrary)
+    }
+
     @Test fun anImportedPlaylistVideoStaysOutUntilUsed() {
         val inPlaylist = queued.copy(playlistId = "pl-x")
         assertEquals("pl-x", inPlaylist.keptIfUsed().playlistId)

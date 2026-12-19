@@ -78,8 +78,13 @@ data class SavedVideo(
      * highlight it, clip it, pin it or tag it. Until then it stays out of the library list.
      */
     fun keptIfUsed(): SavedVideo =
-        if (playlistId.isNotEmpty() && used) copy(playlistId = "")
+        if (playlistId == TRAILER) { if (yours) copy(playlistId = "") else this }
+        else if (playlistId.isNotEmpty() && used) copy(playlistId = "")
         else this
+
+    /** Something you made in it: a highlight, a clip, a pin or a tag. Watching alone is not. */
+    val yours: Boolean
+        get() = highlights.isNotEmpty() || clippedAt > 0 || pinned || tags.isNotEmpty()
 
     /** Something of yours is in it: you watched a minute, finished it, highlighted, clipped, pinned or tagged it. */
     val used: Boolean
@@ -91,6 +96,13 @@ data class SavedVideo(
     companion object {
         /** In [playlistId]: the video is in the queue only, not in the library yet. */
         const val QUEUE_ONLY = "queue"
+        /**
+         * In [playlistId]: a trailer opened from Movies. Watching it, even to the end, does not save it; a
+         * highlight, clip, pin or tag does. Otherwise it goes once the player moves off it.
+         */
+        const val TRAILER = "trailer"
+        /** Held, not in the library: in the queue only, or a trailer. */
+        fun held(playlistId: String) = playlistId == QUEUE_ONLY || playlistId == TRAILER
     }
 
     /** Where to start. A video you finished starts over, so it does not end again in a few seconds. */
@@ -102,12 +114,12 @@ data class SavedVideo(
 fun libraryIds(videos: List<SavedVideo>): Set<String> = videos.asSequence().filter { it.inLibrary }.map { it.meta.id }.toSet()
 
 /** The videos another phone gets. Queue-only videos stay on this phone. */
-fun syncedVideos(videos: List<SavedVideo>): List<SavedVideo> = videos.filter { it.playlistId != SavedVideo.QUEUE_ONLY }
+fun syncedVideos(videos: List<SavedVideo>): List<SavedVideo> = videos.filter { !SavedVideo.held(it.playlistId) }
 
 /** Another phone's library, plus this phone's queue-only videos it does not know about. */
 fun mergeSynced(incoming: List<SavedVideo>, local: List<SavedVideo>): List<SavedVideo> {
     val ids = incoming.mapTo(HashSet()) { it.meta.id }
-    return incoming + local.filter { it.playlistId == SavedVideo.QUEUE_ONLY && it.meta.id !in ids }
+    return incoming + local.filter { SavedVideo.held(it.playlistId) && it.meta.id !in ids }
 }
 
 /** How long a removal mark of a highlight is kept: long after every phone has synced it. */

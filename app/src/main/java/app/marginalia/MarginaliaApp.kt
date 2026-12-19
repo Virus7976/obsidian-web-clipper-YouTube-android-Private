@@ -75,7 +75,13 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
 
     // A trailer from the movies screen: opened in the player, held, not saved, the same as a shared link.
     override fun playVideo(context: android.content.Context, videoId: String): Boolean {
-        openItem.value = videoId to -1.0
+        appScope.launch {
+            // Held as a trailer: it plays and can be highlighted, but stays out of the library unless you do.
+            if (library.get(videoId) == null) runCatching { youtube.preview(videoId) }.getOrNull()?.let { meta ->
+                library.upsert(app.marginalia.data.SavedVideo(meta = meta, playlistId = app.marginalia.data.SavedVideo.TRAILER, addedAt = System.currentTimeMillis()))
+            }
+            openItem.value = videoId to -1.0
+        }
         return true
     }
 
@@ -376,7 +382,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
     suspend fun addToLibrary(id: String): Boolean {
         library.get(id)?.let { v ->
             // Only in the queue so far: you asked for it in the library, so it goes there now.
-            if (v.playlistId == app.marginalia.data.SavedVideo.QUEUE_ONLY) library.edit(id) { it.copy(playlistId = "") }
+            if (app.marginalia.data.SavedVideo.held(v.playlistId)) library.edit(id) { it.copy(playlistId = "") }
             return true
         }
         val meta = runCatching { youtube.preview(id) }.getOrNull() ?: return false
@@ -440,7 +446,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         val playing = player.state.value.videoId
         // Just added: "Play all" opens the first one a moment after it queues the rest.
         val fresh = System.currentTimeMillis() - 30_000
-        library.list().filter { it.playlistId == app.marginalia.data.SavedVideo.QUEUE_ONLY && it.meta.id !in queued && it.meta.id != playing && it.addedAt < fresh }
+        library.list().filter { app.marginalia.data.SavedVideo.held(it.playlistId) && !it.yours && it.meta.id !in queued && it.meta.id != playing && it.addedAt < fresh }
             .forEach { library.remove(it.meta.id) }
     }
 
