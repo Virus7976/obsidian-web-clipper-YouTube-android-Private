@@ -90,19 +90,37 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> intent.dataString
             else -> null
         } ?: return null
+        // A link in a note: obsitube://watch?v=<id>&t=<sec> or obsitube://movie/<id>?t=<sec>.
+        Links.parseOpen(text)?.takeIf { it.scheme == Links.TUBE }?.let { open -> openLink(open); return null }
         // An article or Bible link goes to the app that reads it.
-        if (app.obsi.core.link.Links.route(this, intent, text)) { routedAway = true; return null }
-        YouTube.extractId(text)?.let { return "https://www.youtube.com/watch?v=$it" }
+        if (Links.route(this, intent, text)) { routedAway = true; return null }
+        YouTube.extractId(text)?.let { id ->
+            // A link with a time (t=90, t=1m30s, start=90) opens the video at that second.
+            val at = Links.youTubeStart(text)
+            if (at >= 0) { (application as MarginaliaApp).openItem.value = id to at; return null }
+            return "https://www.youtube.com/watch?v=$id"
+        }
         // A playlist or a channel shared from YouTube.
         val url = ChannelSource.firstUrl(text) ?: text
         return if (PlaylistImport.listId(text) != null || ChannelSource.isChannelLink(text)) url else null
     }
 
+    /** A note link: the video at its second, or the film's page in Movies. */
+    private fun openLink(open: Links.OpenLink) {
+        when (open.kind) {
+            Links.Kind.Video -> (application as MarginaliaApp).openItem.value = open.id to open.at
+            Links.Kind.Movie ->
+                if (ObsiMovies.store(this).get(open.id) != null) ObsiMovies.openRequest.value = open.id
+                else android.widget.Toast.makeText(this, "That film is not in ObsiTube on this phone.", android.widget.Toast.LENGTH_LONG).show()
+            Links.Kind.Item -> Unit
+        }
+    }
+
     /** Another Obsi app asked to open one of our videos, at a highlight. */
     private fun openFrom(intent: Intent?) {
-        val id = intent?.getStringExtra(app.obsi.core.link.Links.EXTRA_OPEN_ID) ?: return
-        val at = intent.getStringExtra(app.obsi.core.link.Links.EXTRA_OPEN_AT)?.toDoubleOrNull() ?: -1.0
-        intent.removeExtra(app.obsi.core.link.Links.EXTRA_OPEN_ID)
+        val id = intent?.getStringExtra(Links.EXTRA_OPEN_ID) ?: return
+        val at = intent.getStringExtra(Links.EXTRA_OPEN_AT)?.toDoubleOrNull() ?: -1.0
+        intent.removeExtra(Links.EXTRA_OPEN_ID)
         (application as MarginaliaApp).openItem.value = id to at
     }
 }

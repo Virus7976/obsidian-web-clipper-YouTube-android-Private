@@ -1,5 +1,6 @@
 title = Eugenics "debate"
 url = https://www.youtube.com/watch?v=abc12345678
+appLink = obsitube://watch?v=abc12345678
 videoId = abc12345678
 author = Destiny
 channel = Destiny

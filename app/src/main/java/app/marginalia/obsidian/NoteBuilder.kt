@@ -73,6 +73,8 @@ object NoteBuilder : NoteShape<SavedVideo> {
         return mapOf(
             "title" to m.title,
             "url" to m.url,
+            // Opens it in the app on the phone, for a template that wants a link that never leaves for the web.
+            "appLink" to Links.watchLink(m.id),
             "videoId" to m.id,
             "author" to m.author,
             "channel" to m.uploader,
