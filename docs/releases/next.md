@@ -1,0 +1,13 @@
+- Movies: hold any film or series for everything you can do with it: open, mark quotes, trailer, log a watch, like, watchlist, share a quote, open the note.
+- Trailers play right here in ObsiTube's own player.
+- Film pages show the cast with photos, and "More like this".
+- Series pages list every episode, a season at a time, with the next one to watch on top. Tap one to start it.
+- New Diary and Stats views: every viewing by month, and your year in films.
+- Films and shows are found without any key, from IMDb. Episodes come from TVmaze.
+- Setting up a key is one sheet: get a free key, paste it, and the app checks that it works.
+- Subtitles say plainly what is happening: finding them, none found (search another name, pick a file, or listen instead), or one free key needed.
+- Line up the words: type a few words of a line you see on screen and tap it, or nudge the words 2 s earlier or later.
+- Share a quote as a picture card with the poster.
+- Movie settings now hold where quote notes go and how they are named, and Reel's film, series and poster folders. Reel changes its folders the next time Obsidian opens.
+- Taking Liked off a film now takes it off in Reel too.
+- Episodes you watch are ticked in Reel.
