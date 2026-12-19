@@ -142,6 +142,9 @@ fun HomeScreen(
     val settings by app.settings.state.collectAsState()
     val videos by app.library.videos.collectAsState()
     val movieList by ObsiMovies.store(ctx).movies.collectAsState()
+    // Films kept in Reel: with any, the Movies row shows even before you mark a quote.
+    val reelTitles by app.obsi.core.movie.ReelLibrary.titles.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(Unit) { app.obsi.core.movie.ReelLibrary.load(ctx) }
     // Only which video plays. The position changes five times a second and must not redraw this list.
     val nowId by remember { app.player.state.map { it.videoId }.distinctUntilChanged() }.collectAsState(app.player.state.value.videoId)
 
@@ -464,10 +467,10 @@ fun HomeScreen(
             if (browsing) item("more") {
                 Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 16.dp)) {
                     Text("More", Modifier.padding(start = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (movieList.isNotEmpty()) {
+                    if (movieList.isNotEmpty() || reelTitles.isNotEmpty()) {
                         val watching = movieList.firstOrNull { it.active }
                         ListRow(
-                            watching?.label ?: "Movie quotes",
+                            watching?.label ?: "Movies",
                             subtitle = if (watching != null) "Watching now" else null,
                             icon = Icons.Rounded.Movie,
                             value = if (watching == null) glanceCount(movieList.sumOf { it.quotes.size }) else null,
