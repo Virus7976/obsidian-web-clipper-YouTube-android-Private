@@ -15,18 +15,24 @@ Second line.
 content = > ==🔴genetics and poverty==
 > [0:03](https://www.youtube.com/watch?v=abc12345678&t=3s)
 
+^hl-a
+
 > ==🟢a brand new thought==
 > [1:05](https://www.youtube.com/watch?v=abc12345678&t=65s)
 
 my own
 note #idea #big-one
 
-- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song
+^hl-b
+
+- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart==
 > [3:20](https://www.youtube.com/watch?v=abc12345678&t=200s)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one==
 > [5:00](https://www.youtube.com/watch?v=abc12345678&t=300s)
@@ -43,18 +49,24 @@ note #idea #big-one
 highlights = > ==🔴genetics and poverty==
 > [0:03](https://www.youtube.com/watch?v=abc12345678&t=3s)
 
+^hl-a
+
 > ==🟢a brand new thought==
 > [1:05](https://www.youtube.com/watch?v=abc12345678&t=65s)
 
 my own
 note #idea #big-one
 
-- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song
+^hl-b
+
+- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart==
 > [3:20](https://www.youtube.com/watch?v=abc12345678&t=200s)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one==
 > [5:00](https://www.youtube.com/watch?v=abc12345678&t=300s)
@@ -93,4 +105,4 @@ category = Debate
 embed = ![](https://www.youtube.com/watch?v=abc12345678)
 domain = youtube.com
 site = YouTube
-words = 61
+words = 65

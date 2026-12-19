@@ -6,10 +6,17 @@ author:
 published: 2021-06-04
 Big Idea:
 tags:
+obsi_id: "obsitube:abc12345678"
+type: "obsitube-video"
+app: "ObsiTube"
+highlights: 5
+updated: TODAY
 ---
 
 > ==🔴genetics and poverty==
 > [0:03](https://www.youtube.com/watch?v=abc12345678&t=3s)
+
+^hl-a
 
 > ==🟢a brand new thought==
 > [1:05](https://www.youtube.com/watch?v=abc12345678&t=65s)
@@ -17,12 +24,16 @@ tags:
 my own
 note #idea #big-one
 
-- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song
+^hl-b
+
+- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart==
 > [3:20](https://www.youtube.com/watch?v=abc12345678&t=200s)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one==
 > [5:00](https://www.youtube.com/watch?v=abc12345678&t=300s)
@@ -47,10 +58,17 @@ author:
 published: 2021-06-04
 Big Idea:
 tags:
+obsi_id: "obsitube:abc12345678"
+type: "obsitube-video"
+app: "ObsiTube"
+highlights: 5
+updated: TODAY
 ---
 
 > ==🔴genetics and poverty==
 > [0:03](https://www.youtube.com/watch?v=abc12345678&t=3s)
+
+^hl-a
 
 > ==🟢a brand new thought==
 > [1:05](https://www.youtube.com/watch?v=abc12345678&t=65s)
@@ -58,12 +76,16 @@ tags:
 my own
 note #idea #big-one
 
-- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song
+^hl-b
+
+- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart==
 > [3:20](https://www.youtube.com/watch?v=abc12345678&t=200s)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one==
 > [5:00](https://www.youtube.com/watch?v=abc12345678&t=300s)
@@ -91,10 +113,17 @@ created: TODAY
 description: "First line."
 tags:
   - "clippings"
+obsi_id: "obsitube:abc12345678"
+type: "obsitube-video"
+app: "ObsiTube"
+highlights: 5
+updated: TODAY
 ---
 
 > ==🔴genetics and poverty==
 > [0:03](https://www.youtube.com/watch?v=abc12345678&t=3s)
+
+^hl-a
 
 > ==🟢a brand new thought==
 > [1:05](https://www.youtube.com/watch?v=abc12345678&t=65s)
@@ -102,12 +131,16 @@ tags:
 my own
 note #idea #big-one
 
-- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song
+^hl-b
+
+- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart==
 > [3:20](https://www.youtube.com/watch?v=abc12345678&t=200s)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one==
 > [5:00](https://www.youtube.com/watch?v=abc12345678&t=300s)
@@ -133,10 +166,17 @@ created: TODAY
 description: "First line."
 tags:
   - "clippings"
+obsi_id: "obsitube:abc12345678"
+type: "obsitube-video"
+app: "ObsiTube"
+highlights: 5
+updated: TODAY
 ---
 
 > ==🔴genetics and poverty==
 > [0:03](https://www.youtube.com/watch?v=abc12345678&t=3s)
+
+^hl-a
 
 > ==🟢a brand new thought==
 > [1:05](https://www.youtube.com/watch?v=abc12345678&t=65s)
@@ -144,12 +184,16 @@ tags:
 my own
 note #idea #big-one
 
-- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song
+^hl-b
+
+- [2:05](https://www.youtube.com/watch?v=abc12345678&t=125s) a note while it plays #song ^hl-c
 
 > ==🟡look at this chart==
 > [3:20](https://www.youtube.com/watch?v=abc12345678&t=200s)
 
 ![](https://x.test/a%20b.png)
+
+^hl-d
 
 > ==🟡the context one==
 > [5:00](https://www.youtube.com/watch?v=abc12345678&t=300s)
@@ -172,6 +216,11 @@ author:
 published: 2021-06-04
 Big Idea:
 tags:
+obsi_id: "obsitube:abc12345678"
+type: "obsitube-video"
+app: "ObsiTube"
+highlights: 5
+updated: TODAY
 ---
 
 ## Intro
@@ -194,6 +243,11 @@ author:
 published: 2021-06-04
 Big Idea:
 tags:
+obsi_id: "obsitube:abc12345678"
+type: "obsitube-video"
+app: "ObsiTube"
+highlights: 5
+updated: TODAY
 ---
 
 ## Intro
@@ -219,6 +273,11 @@ created: TODAY
 description: "First line."
 tags:
   - "clippings"
+obsi_id: "obsitube:abc12345678"
+type: "obsitube-video"
+app: "ObsiTube"
+highlights: 5
+updated: TODAY
 ---
 
 ## Intro
@@ -242,6 +301,11 @@ created: TODAY
 description: "First line."
 tags:
   - "clippings"
+obsi_id: "obsitube:abc12345678"
+type: "obsitube-video"
+app: "ObsiTube"
+highlights: 5
+updated: TODAY
 ---
 
 ## Intro
