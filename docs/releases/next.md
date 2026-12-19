@@ -33,3 +33,12 @@
 - Settings › Obsidian › Links in your notes: "Open YouTube links here" shows whether Android lets ObsiTube open youtube.com links, and opens the system page to turn it on. It is also offered on the vault page of the first-run steps.
 - Templates can use {{appLink}}: a link that opens the video in ObsiTube on the phone.
 - Notes still write the youtube.com link for each highlight, so links keep working on a computer.
+- The lock screen player no longer lights the screen up again and again. It opens only when you wake a locked phone while something plays, and goes away when you unlock or when nothing plays.
+- The lock screen player costs almost nothing while it shows: the page, the buttons and the picture are drawn once, and only the spoken word and the time move.
+- "Keep the screen on" on the lock screen now lasts two minutes after your last touch, then the phone sleeps as usual. Touches on the locked screen in a pocket do not keep it on.
+- With the screen off, the player no longer wakes the phone five times a second. Your place is still saved, the next video is still found before the end, and loops still turn on time.
+- Listening uses the radio in short bursts: up to ten minutes is fetched at once, then Wi-Fi and mobile data rest.
+- A saved video plays without keeping the Wi-Fi awake.
+- On phones that support it, sound with no picture is played by the audio chip while the processor sleeps.
+- Paused for ten minutes with the app closed, the player lets go and the notification goes away. Play from the app, a widget, headphones or the media card carries on at the same second.
+- With the lock screen player on, locking and unlocking the phone no longer redraws the media notification.
