@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Verified
@@ -247,7 +248,7 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
                         // A followed channel can be private: it leaves your channels and the feed.
                         val privateNow = PrivateMark.keyOf("channel", o.channel.url) in PrivateMarks.hidden.collectAsState().value
                         if (following && !privateNow) androidx.compose.material3.TextButton(onClick = { makePrivateNow(ctx, "channel", o.channel.url) }) {
-                            Icon(androidx.compose.material.icons.Icons.Rounded.Lock, null, Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Lock, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Make private")
                         }
