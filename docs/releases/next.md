@@ -13,3 +13,25 @@
 - Episodes you watch are ticked in Reel.
 - Highlights: holding a highlight opens its actions (Select, Memorize, Note, Tags, Colour, Copy, Share, Delete). A picked highlight is shaded instead of outlined.
 - First run: the steps use the same buttons and cards as the rest of the app. Picking a different vault folder now really switches to it. The permissions step asks only for notifications and running in the background. The lock screen and update installs are asked for when you first use them.
+- Search no longer crashes when a word shows up twice in one line.
+- A highlight made on one phone is kept when another phone played the same video later (sync joins both copies instead of the newer one winning).
+- Playing a video no longer rewrites the sync file in your vault every minute: a play position alone syncs at most once an hour.
+- Copy and Share no longer mark a video Clipped; only a note written to your vault does.
+- The update pop-up is a sheet with the notes shown as text. Not now keeps it away for a day; Settings still shows it.
+- Hold any video, anywhere (feed, channel, YouTube playlist, search, Add, library, playlists, queue) to open its actions. Select is a row in that sheet.
+- Add to a playlist and Save to playlist are searchable lists, with New playlist at the top.
+- Library filters are one menu (All videos, Not done, Offline, categories, tags) and one sort button.
+- New: Offline filter in the library shows only videos with saved audio.
+- Queue: Move up, Move to the top, Move to the end in the video's actions; Play next starts the video when nothing is playing; a Play button when the queue is waiting.
+- A YouTube playlist page has Save playlist (or Update when you already saved it).
+- Channel, YouTube playlist and feed: when YouTube can't be reached you get Try again, and a failed next page keeps your place.
+- Empty feed shows Follow a channel with a button to find one.
+- Home: the pinned videos show on the Videos page too; Review shows under More when its tab is hidden; Link your vault shows on the empty library.
+- Saving a YouTube playlist no longer fetches every video at once. Words come when you open a video or save it for offline, and offline saves never run author lookups or AI.
+- Saving audio for offline keeps going when you leave the app, with a progress notice.
+- Settings > Saved audio: how much room saved audio takes, remove one or all.
+- Reader: says You're offline (with Try again) instead of No captions when YouTube can't be reached.
+- Reader: bottom bar, error row, find box, highlights sheet, Chapters and About use the same look as the rest of the app.
+- New playlist / New folder names, Fix the words and Who made this open as sheets, not pop-up boxes.
+- The app opens faster with a big library: the library and feed are read in the background.
+- Removed the never-used Finish your note notice and other dead code.
