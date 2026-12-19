@@ -252,10 +252,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         }
         player.onWatched = { markWatched(it); autoClip(it) }
         // No screen of the app on show: only the sound plays, so the phone does not fetch and draw a hidden picture.
-        androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
-            override fun onStart(owner: androidx.lifecycle.LifecycleOwner) = player.setSeen(true)
-            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) { player.setSeen(false); player.savePosition() }
-        })
+        // The lock screen player does not count as the app on show.
+        app.obsi.core.player.SeenScreens.watch(this) { seen -> player.setSeen(seen); if (!seen) player.savePosition() }
         // The next queued video waits in the player's own list, so it starts by itself, even with the app closed.
         player.upNext = { cur -> nextQueued(cur)?.let { (id, title, author) -> PlayerHost.Upcoming(id, title, author) } }
         // Next on the widget: the one you left stays unwatched, and the queue moves on.
