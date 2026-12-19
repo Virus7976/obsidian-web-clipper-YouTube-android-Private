@@ -122,3 +122,21 @@
 - Long-press the app icon: Continue (what you opened last), Add, Review, Search and Look up a word. Each can be dragged onto the home screen.
 - Fixed: the daily Review nudge and the movie quotes notification used the same slot and replaced each other.
 - Saving audio for offline shares the "Background work" notification channel; tapping it opens the video being saved.
+- Picking several videos: Mark as done, Add to a playlist and Queue sit on top, beside Play. Everything else from a video's hold menu is in ⋮: Watch later, Mark as not done, Pin, Unpin, Add a tag, Set the category, Save audio for offline, Remove saved audio, Move to library, Make private, Select all and Remove.
+- Add a tag and Set the category for many: type a new one or pick one you already use.
+- Removing several videos asks first, like removing one.
+- Picked videos inside a playlist get the same bar. Remove takes them out of the playlist (with Undo), and Move to the top is in ⋮.
+- Picking playlists: Make private for all of them at once is in ⋮.
+- The Highlight button on the lock screen stops at Chinese and Japanese full stops too.
+- The lock screen player no longer counts as the app being open: the video stays off and the clock stays slow while the phone is locked.
+- Share a quote on a held film opens the card editor (background, font, shape) instead of sending a fixed picture.
+- The "Directed by" names under a film's poster open each person's page.
+- Movie note names follow the same rule as every Obsi note: "Face/Off" is saved as "Face Off". An older note with the other name is renamed once, in place.
+- Reel review dates and times in movie notes and links are always written with plain digits.
+- Every action on several picked items shows the small one-line notice with Undo, like "10 made private · Undo".
+- Make private works on many picked at once. The first time, it sets up the lock first, then makes them all private.
+- Settings › Private: hold a row to pick several, then Make not private for all of them at once. Each one shows "Not private any more" with Undo.
+- Look up and picking a whole sentence now stop at Chinese and Japanese full stops (。！？), and at a full stop only when a space follows it.
+- Dates from a template ({{date:YYYY-MM-DD}} and the like) are always written with plain digits, whatever the phone's language.
+- A note you renamed or moved in Obsidian is found by its obsi_id first, so it is never saved twice.
+- Obsi/Obsi.base, one Bases table of every Obsi note, is put in your vault the first time a note is saved. It is never written over.
