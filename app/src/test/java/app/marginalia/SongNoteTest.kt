@@ -22,13 +22,13 @@ class SongNoteTest {
 
     @Test fun aNoteWithoutWordsIsATimedBullet() {
         val h = Highlight("1", 83.0, 83.0, "", "the bass drops here", 0)
-        assertEquals("- [1:23](https://www.youtube.com/watch?v=abc12345678&t=83s) the bass drops here", NoteBuilder.highlightEntry(video, h, AppSettings()))
+        assertEquals("- [1:23](https://www.youtube.com/watch?v=abc12345678&t=83s) the bass drops here ^hl-1", NoteBuilder.highlightEntry(video, h, AppSettings()))
     }
 
     @Test fun aMarkWithNoTextIsJustTheTime() {
         val h = Highlight("2", 5.0, 5.0, "", "", 0)
         val out = NoteBuilder.highlightEntry(video, h, AppSettings())
-        assertEquals("- [0:05](https://www.youtube.com/watch?v=abc12345678&t=5s)", out)
+        assertEquals("- [0:05](https://www.youtube.com/watch?v=abc12345678&t=5s) ^hl-2", out)
         assertFalse(out.contains("=="))
     }
 }

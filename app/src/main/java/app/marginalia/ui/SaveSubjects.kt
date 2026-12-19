@@ -41,7 +41,7 @@ class VideoSubject(private val app: MarginaliaApp, private val article: SavedVid
     override fun readValues(text: String) = Updater.readValues(text)
 
     override fun merge(existing: String, note: BuiltNote, settings: AppSettings, replace: Set<String>): MergeResult =
-        Updater.merge(existing, note, article, settings, replace).let { MergeResult(it.text, it.addedHighlights, it.addedProps) }
+        Updater.merge(existing, note, article, settings, replace).let { MergeResult(it.text, it.addedHighlights, it.addedProps, notes = it.notes, fixes = it.fixes) }
 
     override fun saveMemo(memo: ClipMemo) = app.library.edit(article.meta.id) { it.copy(lastClip = memo) }
     // Only a note really written to the vault marks the video Clipped: Copy and Share do not.
