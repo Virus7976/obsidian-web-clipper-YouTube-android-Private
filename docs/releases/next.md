@@ -53,3 +53,12 @@
 - Battery: the words page and the film page tick only while the movie plays and the app is on screen, and redraw only when the lit paragraph or the shown second changes.
 - Battery: with no movie on and "Offer Mark quote" off, the app lets go of the media watcher, so it is no longer kept running all day.
 - With Listen mode and subtitles, Mark quote saves the line straight away once the words are synced.
+- Movie and episode notes are no longer written over: what you add or change in Obsidian (your own paragraphs, your Review, your own properties and tags) stays when the app saves the note again.
+- Movie quotes are written the way every Obsi app writes highlights, so Clips reads them: marked words with their colour, the time as a link that reopens the movie at that moment, your note and tags under it, and an id that stays the same.
+- A quote with no colour is still marked, so Clips keeps it; a quote with no known time gets a link to the movie after its words.
+- Older movie notes change to the new shape once, the first time they are saved, with no doubled quotes and nothing of yours lost.
+- Changing a quote in the app updates it in its place in the note; a quote deleted in the app leaves the note only if you never changed its lines there.
+- A quote you deleted from the note in Obsidian stays out, until you change that quote in the app.
+- Changing the note name pattern or folder moves the old note (rename) instead of deleting it; when it cannot be renamed, its text goes into the new note and the old file goes to Obsidian's trash, never deleted for good.
+- Movie note file names are safe on every phone and in links: no # ^ [ ] | or control characters, and long or non-Latin titles are cut cleanly instead of failing to save.
+- A movie note is read again just before it is saved, so an edit made in Obsidian or by Sync a moment earlier is merged, not lost. A note that cannot be read is not written at all.
