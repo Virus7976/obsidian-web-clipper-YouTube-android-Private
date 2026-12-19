@@ -1,6 +1,11 @@
 package app.marginalia.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +27,12 @@ import androidx.compose.ui.unit.dp
 import app.marginalia.data.SavedVideo
 import app.marginalia.data.YouTube
 import app.obsi.core.data.RealAuthor
+import app.obsi.core.ui.PillButton
+import app.obsi.core.ui.RowAction
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import app.obsi.core.ui.SheetHeader
+import app.obsi.core.ui.SmoothSheet
 
 /**
  * Who made the video, and who put it up when that is someone else. "Change" fixes the author by
@@ -43,14 +54,14 @@ fun AuthorLines(video: SavedVideo) {
         if (from != null && from != RealAuthor.From.Channel && from != RealAuthor.From.You) {
             Text("Found from ${from.label}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { fixing = true }) { Text("Change author") }
-            if (m.authorFrom != RealAuthor.From.You.id) TextButton(onClick = {
+        Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            RowAction("Change author", { fixing = true }, Modifier.padding(end = 0.dp))
+            if (m.authorFrom != RealAuthor.From.You.id) RowAction("Look again", {
                 app.findAuthorSoon(m.id, again = true)
                 android.widget.Toast.makeText(ctx, "Looking for the author.", android.widget.Toast.LENGTH_SHORT).show()
-            }) { Text("Look again") }
+            })
             YouTube.extractId(m.original)?.let { oid ->
-                TextButton(onClick = { openInYouTube(ctx, oid) }) { Text("Open the original") }
+                RowAction("Open the original", { openInYouTube(ctx, oid) })
             }
         }
     }
@@ -62,23 +73,31 @@ fun AuthorLines(video: SavedVideo) {
     )
 }
 
+/** Who made this: a sheet with the name, and a switch to say it for the whole channel. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun AuthorDialog(current: String, channel: String, onDismiss: () -> Unit, onSave: (String, Boolean) -> Unit) {
     var name by remember { mutableStateOf(current) }
     var all by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Who made this?") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Author") }, modifier = Modifier.fillMaxWidth())
-                if (channel.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(all, { all = it })
-                    Text("Every video from $channel is by this author", style = MaterialTheme.typography.bodyMedium)
-                }
+    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        Column(
+            Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(start = 8.dp, end = 20.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SheetHeader("Who made this?", onBack = onDismiss)
+            OutlinedTextField(
+                name, { name = it }, Modifier.fillMaxWidth().padding(start = 12.dp), singleLine = true,
+                shape = RoundedCornerShape(18.dp), placeholder = { Text("Author") },
+            )
+            if (channel.isNotBlank()) Row(
+                Modifier.fillMaxWidth().padding(start = 12.dp).clickable { all = !all },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Every video from $channel is by this author", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                androidx.compose.material3.Switch(all, { all = it })
             }
-        },
-        confirmButton = { TextButton(onClick = { onSave(name, all) }, enabled = name.isNotBlank()) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            PillButton("Save", { onSave(name.trim(), all) }, Modifier.padding(start = 12.dp), enabled = name.isNotBlank())
+        }
+    }
 }

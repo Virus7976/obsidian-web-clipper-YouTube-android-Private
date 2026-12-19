@@ -328,22 +328,14 @@ private fun NodeRow(p: Playlist, all: List<Playlist>, videos: List<SavedVideo>, 
     }
 }
 
-/** A name for a new playlist or folder. */
+/** A name for a new playlist or folder: a small sheet with one line to type in. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun NameDialog(title: String, placeholder: String, onDismiss: () -> Unit, onCreate: (String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                value = name, onValueChange = { name = it }, singleLine = true, shape = RoundedCornerShape(18.dp),
-                placeholder = { Text(placeholder) },
-            )
-        },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onCreate(name.trim()) }) { Text("Create") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        TextStep(title, placeholder = placeholder, saveLabel = "Create", onBack = onDismiss, onSave = { onCreate(it) })
+    }
 }
 
 /** Picks a folder to move [ids] into. Typing a name that is not there makes a new folder by that name. */
