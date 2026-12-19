@@ -35,3 +35,10 @@
 - New playlist / New folder names, Fix the words and Who made this open as sheets, not pop-up boxes.
 - The app opens faster with a big library: the library and feed are read in the background.
 - Removed the never-used Finish your note notice and other dead code.
+- A fresh install saves notes under Obsi/ObsiTube and no longer names someone else's vault.
+- When the app loses access to your vault folder, Settings says so and lets you pick the folder again.
+- Backups: putting one back never saves over it half-way; the file picker opens at Obsi Backups; it tells you which keys to type again.
+- Permissions are asked only for the features you use, at most once a week, and never while another sheet is open.
+- Settings › Updates uses the same parts as the rest of Settings, and release notes show as proper text.
+- What's new shows its heading once.
+- The Now playing widget stops redrawing while the screen is off and catches up the moment it comes on.
