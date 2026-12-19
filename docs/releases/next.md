@@ -34,3 +34,7 @@
 - Movies: IMDb ratings show with no key, even for films from your Reel notes.
 - Movies: More like this works with no key.
 - Home: the Movies row always opens your movie library, also while a film is on. The film you are watching is at the top of it.
+- Discover keeps going for ever with films people know, even far down the list.
+- With no TMDB key, a film page shows its story, length, genres, director and cast from IMDb.
+- Watch trailer works with no TMDB key: the app finds the trailer on YouTube and plays it here.
+- More like this works with no TMDB key.
