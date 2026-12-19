@@ -295,6 +295,20 @@ fun HomeScreen(
             lastTab[0] = tabIndex
             tabIn.animateTo(1f, androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0.9f, 0.1f, 1f)))
         }
+        // Worked out again only when what they come from changes, not on every redraw of the screen. A big
+        // library made each redraw (a tap, a scroll past a header) filter and sort every video again.
+        val libraryVideos = remember(videos) { videos.filter { it.playlistId.isEmpty() } }
+        val videoById = remember(videos) { videos.associateBy { it.meta.id } }
+        // What is playing now is in the bar at the bottom already.
+        val resumeAll = remember(libraryVideos, nowId) {
+            libraryVideos.filter { !it.done && it.positionSec > 5 && it.resumeSec > 0.0 && it.meta.id != nowId }.sortedByDescending { maxOf(it.playedAt, it.updatedAt) }
+        }
+        val pinned = remember(libraryVideos) { libraryVideos.filter { it.pinned } }
+        val shownAll = remember(libraryVideos, query, filter, savedAudio, settings.hideDone, settings.librarySort, settings.librarySortReversed, page) {
+            val everything = query.isNotBlank() || filter.active
+            val allVideos = page == "videos"
+            libraryVideos.filter { (everything || allVideos || !it.pinned) && (!settings.hideDone || !it.done) && filter.matches(it, savedAudio) && it.matchesQuery(query) }.sortedBy(settings.librarySort, settings.librarySortReversed)
+        }
         LazyColumn(
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 alpha = tabIn.value
@@ -327,13 +341,9 @@ fun HomeScreen(
                 }
             }
 
-            val libraryVideos = videos.filter { it.playlistId.isEmpty() }
             val inPlaylist = showLibrary && openPlaylist != null && playlists.any { it.id == openPlaylist }
             val searching = query.isNotBlank()
             val browsing = showLibrary && !inPlaylist && !searching && page == null
-            // What is playing now is in the bar at the bottom already.
-            val resumeAll = libraryVideos.filter { !it.done && it.positionSec > 5 && it.resumeSec > 0.0 && it.meta.id != nowId }.sortedByDescending { maxOf(it.playedAt, it.updatedAt) }
-            val pinned = libraryVideos.filter { it.pinned }
             val onMoreVideo: (String) -> Unit = { actionsInPlaylist = false; actionsFor = it }
             val rowPad = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)
 
@@ -386,7 +396,7 @@ fun HomeScreen(
                 unwatched = { app.unwatched(it) },
             )
             if (showQueue) queueTab(
-                queue = if (query.isBlank()) queue else queue.filter { id -> videos.firstOrNull { it.meta.id == id }?.matchesQuery(query) == true },
+                queue = if (query.isBlank()) queue else queue.filter { id -> videoById[id]?.matchesQuery(query) == true },
                 videos = videos, nowId = if (query.isBlank()) nowId else null, onOpenVideo = onOpen,
                 onClear = {
                     val was = app.clearQueue()
@@ -400,7 +410,7 @@ fun HomeScreen(
                 onMore = { actionsInPlaylist = false; actionsFor = it },
                 onShuffle = { app.queue.putFirst(queue.shuffled()) },
                 onPlay = { queue.firstOrNull { app.library.get(it) != null }?.let { id -> app.queue.remove(id); onOpen(id) } },
-                onSave = { feedSaving = queue.mapNotNull { id -> videos.firstOrNull { it.meta.id == id }?.meta } },
+                onSave = { feedSaving = queue.mapNotNull { id -> videoById[id]?.meta } },
             )
 
             if (inPlaylist) playlistsTab(
@@ -467,8 +477,6 @@ fun HomeScreen(
                         saved = savedAudio,
                     )
                 }
-                val everything = searching || filter.active
-                val shownAll = libraryVideos.filter { (everything || allVideos || !it.pinned) && (!settings.hideDone || !it.done) && filter.matches(it, savedAudio) && it.matchesQuery(query) }.sortedBy(settings.librarySort, settings.librarySortReversed)
                 val shown = if (allVideos || searching) shownAll else shownAll.take(5)
                 val more: (String) -> Unit = { actionsInPlaylist = false; actionsFor = it }
                 // Until the library file is read, nothing: not the "add your first video" page.
