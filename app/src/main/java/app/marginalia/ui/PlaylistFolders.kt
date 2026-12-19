@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
@@ -397,7 +398,10 @@ fun PlaylistOptionsSheet(id: String, ui: PlaylistsUi, inside: Boolean, onOpen: (
     val p = all.firstOrNull { it.id == id }
     if (p == null) { LaunchedEffect(Unit) { onDismiss() }; return }
     var step by remember { mutableStateOf<String?>(null) }
-    val back = { step = null }
+    // A step opened from More goes back to More.
+    var parent by remember { mutableStateOf<String?>(null) }
+    fun go(to: String) { parent = step; step = to }
+    val back = { step = if (step == "more") null else parent.takeIf { it != step } }
     val scheme = MaterialTheme.colorScheme
     val ids = PlaylistTree.videoIds(all, p.id)
     val where = PlaylistTree.where(all, p.id)
@@ -406,21 +410,18 @@ fun PlaylistOptionsSheet(id: String, ui: PlaylistsUi, inside: Boolean, onOpen: (
     val row = PlaylistTree.children(all, PlaylistTree.parentOf(all, p)).filter { it.folder == p.folder }
     val at = row.indexOfFirst { it.id == p.id }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
-        SheetPages(step, onBack = back) { page ->
+        SheetPages(step, onBack = back, depth = { when (it) { null -> 0; "more" -> 1; else -> 2 } }) { page ->
             when (page) {
                 null -> Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     SheetHeader(p.title, listOf(if (p.folder) PlaylistTree.countLabel(all, p.id) else videoCount(p.videoIds.size), where).filter { it.isNotEmpty() }.joinToString(" · "))
+                    // The few things done most; everything else is under More, so this page reads at a glance.
                     GroupCard {
-                        if (!inside) ListRow(if (p.folder) Icons.Rounded.FolderOpen else Icons.Rounded.QueueMusic, "Open") {
-                            if (p.folder) ui.folder = p.id else onOpen(p.id); onDismiss()
-                        }
                         if (ids.isNotEmpty()) {
-                            ListRow(Icons.Rounded.PlayArrow, "Play all", subtitle = "Not watched ones first") { playIds(app, ids)?.let(nav.openVideo); onDismiss() }
-                            ListRow(Icons.Rounded.Shuffle, "Shuffle") { playIds(app, ids, shuffle = true)?.let(nav.openVideo); onDismiss() }
-                            ListRow(Icons.AutoMirrored.Rounded.PlaylistPlay, "Play all next", subtitle = videoCount(ids.size)) {
+                            ListRow(Icons.Rounded.PlayArrow, "Play all") { playIds(app, ids)?.let(nav.openVideo); onDismiss() }
+                            ListRow(Icons.AutoMirrored.Rounded.PlaylistPlay, "Play all next") {
                                 app.queue.playNext(ids.filter { app.library.get(it) != null })
                                 onDismiss()
                             }
@@ -429,15 +430,29 @@ fun PlaylistOptionsSheet(id: String, ui: PlaylistsUi, inside: Boolean, onOpen: (
                                 onDismiss()
                             }
                         }
+                        ListRow(Icons.Rounded.MoreHoriz, "More") { go("more") }
                     }
-                    if (!p.folder && p.videoIds.isNotEmpty()) GroupCard {
-                        ListRow(Icons.AutoMirrored.Rounded.Sort, "Sort videos", subtitle = PlaylistTree.VideoSorts.firstOrNull { it.first == p.sort }?.second ?: "Your order") { step = "sort" }
-                        if (inside) ListRow(Icons.Rounded.Checklist, "Select videos", subtitle = "To move, remove or queue several") { onPickVideos(); onDismiss() }
-                        ListRow(Icons.Rounded.Image, "Change cover", subtitle = if (p.cover.isEmpty()) "Now the first video" else "Now a video you picked") { step = "cover" }
+                    if (p.id != WATCH_LATER) GroupCard {
+                        ListRow(Icons.Rounded.Delete, if (p.folder) "Delete folder" else "Delete playlist", scheme.error) { go("delete") }
                     }
-                    GroupCard {
-                        ListRow(Icons.Rounded.Edit, "Rename") { step = "rename" }
-                        ListRow(Icons.AutoMirrored.Rounded.DriveFileMove, "Move to a folder", subtitle = where.ifEmpty { "Now at the top" }) { step = "move" }
+                }
+                "more" -> Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 8.dp, end = 20.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SheetHeader("More", onBack = { step = null })
+                    GroupCard(Modifier.padding(start = 12.dp)) {
+                        if (!inside) ListRow(if (p.folder) Icons.Rounded.FolderOpen else Icons.Rounded.QueueMusic, "Open") {
+                            if (p.folder) ui.folder = p.id else onOpen(p.id); onDismiss()
+                        }
+                        if (ids.isNotEmpty()) ListRow(Icons.Rounded.Shuffle, "Shuffle") { playIds(app, ids, shuffle = true)?.let(nav.openVideo); onDismiss() }
+                        if (!p.folder && p.videoIds.isNotEmpty()) {
+                            ListRow(Icons.AutoMirrored.Rounded.Sort, "Sort videos", subtitle = PlaylistTree.VideoSorts.firstOrNull { it.first == p.sort }?.second ?: "Your order") { go("sort") }
+                            if (inside) ListRow(Icons.Rounded.Checklist, "Select videos") { onPickVideos(); onDismiss() }
+                            ListRow(Icons.Rounded.Image, "Change cover", subtitle = if (p.cover.isEmpty()) "Now the first video" else "Now a video you picked") { go("cover") }
+                        }
+                        ListRow(Icons.Rounded.Edit, "Rename") { go("rename") }
+                        ListRow(Icons.AutoMirrored.Rounded.DriveFileMove, "Move to a folder", subtitle = where.ifEmpty { "Now at the top" }) { go("move") }
                         // One thumb, no dragging: each tap moves it one place, and the sheet stays open for the next.
                         if (settings.playlistSort.isEmpty() && row.size > 1) {
                             if (at > 0) ListRow(Icons.Rounded.ArrowUpward, "Move up", subtitle = "${at + 1} of ${row.size}") { app.playlists.editAll { PlaylistTree.moveBy(it, p.id, -1) } }
@@ -451,12 +466,8 @@ fun PlaylistOptionsSheet(id: String, ui: PlaylistsUi, inside: Boolean, onOpen: (
                             android.widget.Toast.makeText(ctx, "Made a copy.", android.widget.Toast.LENGTH_SHORT).show()
                             onDismiss()
                         }
-                        if (ids.isNotEmpty()) ListRow(Icons.Rounded.Share, "Share as a list", subtitle = "Titles and links") { shareList(ctx, app, p); onDismiss() }
+                        if (ids.isNotEmpty()) ListRow(Icons.Rounded.Share, "Share as a list") { shareList(ctx, app, p); onDismiss() }
                         if (p.id != WATCH_LATER) PrivateListRow("playlist", p.id) { onDismiss() }
-                    }
-                    if (p.id != WATCH_LATER) GroupCard {
-                        ListRow(Icons.Rounded.Delete, if (p.folder) "Delete folder" else "Delete playlist", scheme.error,
-                            if (p.folder) "What is in it moves up one level" else "Videos you used stay in your library") { step = "delete" }
                     }
                 }
                 "rename" -> TextStep("Rename", p.title, if (p.folder) "Folder name" else "Playlist name", onBack = back) { name ->

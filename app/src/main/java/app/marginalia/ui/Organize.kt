@@ -67,6 +67,8 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -232,12 +234,16 @@ fun VideoActionsSheet(
     fun queueAct(block: () -> Unit) { if (inLib) block() else scope.launch { if (app.holdForQueue(videoId)) block() else unreachable() } }
     val nav = LocalNav.current
     var step by remember(videoId) { mutableStateOf<String?>(null) }
+    // A step opened from More goes back to More; one opened from the first page goes back there.
+    var parent by remember(videoId) { mutableStateOf<String?>(null) }
+    fun go(to: String) { parent = step; step = to }
+    fun back() { step = if (step == "playlist") "pick" else if (step == "more") null else parent.takeIf { it != step } }
 
     val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = false)
     // A deeper step slides in inside this sheet, and gets the whole height.
     androidx.compose.runtime.LaunchedEffect(step) { if (step != null) runCatching { sheet.expand() } }
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-      SheetPages(step, onBack = { step = null }) { page -> when (page) {
+      SheetPages(step, onBack = { back() }, depth = { when (it) { null -> 0; "more" -> 1; "playlist" -> 3; else -> 2 } }) { page -> when (page) {
         null -> Column(
             Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -258,7 +264,7 @@ fun VideoActionsSheet(
             val isSaved = videoId in saved
             val busy = progress[videoId]
             val inQueue = videoId in queue
-            // Like a music app: Play next and Add to queue side by side. Each says so in a small notice with Undo.
+            // Like a music app: Play next and Add to queue side by side, then the one save you use most.
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val tile = Modifier.weight(1f).fillMaxHeight()
                 ActionTile(Icons.AutoMirrored.Rounded.PlaylistPlay, QueueWords.next, false, tile) {
@@ -282,59 +288,21 @@ fun VideoActionsSheet(
                         }
                     }
                 }
-                ActionTile(
-                    if (isSaved) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
-                    when {
-                        busy != null -> if (busy < 0f) "Saving…" else "${(busy * 100).toInt()}%"
-                        isSaved -> "Offline"
-                        videoId in failed -> "Retry"
-                        else -> "Save audio"
-                    },
-                    isSaved || busy != null, tile, busy = busy,
-                ) {
-                    when {
-                        busy != null -> {}
-                        isSaved -> {
-                            app.audio.remove(videoId)
-                            android.widget.Toast.makeText(ctx, "Removed the saved audio.", android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                        else -> act { app.audio.saveAsync(videoId, v.meta.title) }
-                    }
-                }
-            }
-            if (isSaved) Text(
-                "Audio is on this phone, ${"%.0f".format(app.audio.sizeMb(videoId))} MB. Tap Offline to remove it.",
-                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-            )
-            if (videoId in failed && busy == null) Text(
-                "The last try failed. Check your connection, then tap Retry.",
-                style = MaterialTheme.typography.bodySmall, color = scheme.error,
-            )
-
-            // Most used first: put it on a playlist. Everything below opens with a swipe up.
-            if (inLib) GroupCard {
-                val inLists = PlaylistTree.lists(playlists).filter { videoId in it.videoIds }
-                ListRow(
-                    "Add to a playlist", icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                    value = when (inLists.size) { 0 -> null; 1 -> inLists.first().title.take(18); else -> "${inLists.size}" },
-                    onClick = { step = "pick" },
-                )
-            } else GroupCard {
-                ListRow(Icons.Rounded.Add, "Add to library") { act { } }
             }
 
-            // In the queue: move it without dragging. Play next and Remove are the tiles above.
-            val qAt = queue.indexOf(videoId)
-            if (qAt >= 0 && queue.size > 1) GroupCard {
-                if (qAt > 0) ListRow(Icons.Rounded.ArrowUpward, "Move up") { app.queue.moveUp(videoId) }
-                if (qAt < queue.size - 1) ListRow(Icons.Rounded.ArrowDownward, "Move to end") { app.queue.moveToEnd(videoId) }
-            }
-
-            if (onSelect != null) GroupCard {
-                ListRow(Icons.Rounded.CheckCircle, "Select") { onSelect(); onDismiss() }
-            }
-
+            // The few things done most. Everything else is one tap away under More, so this page reads at a glance.
+            // Where you stopped, so YouTube picks up at the same place.
+            val at = if (app.player.state.value.videoId == videoId) app.player.state.value.positionSec else v.positionSec
             GroupCard {
+                if (inLib) {
+                    val inLists = PlaylistTree.lists(playlists).filter { videoId in it.videoIds }
+                    ListRow(
+                        "Add to a playlist", icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        value = when (inLists.size) { 0 -> null; 1 -> inLists.first().title.take(18); else -> "${inLists.size}" },
+                        onClick = { go("pick") },
+                    )
+                } else ListRow(Icons.Rounded.Add, "Add to library") { act { } }
+                RowDivider()
                 ListRow(Icons.Rounded.CheckCircle, if (v.done) "Mark as not done" else "Mark as done", if (v.done) scheme.primary else scheme.onSurface) {
                     act { app.toggleDone(videoId); onDismiss() }
                 }
@@ -342,116 +310,171 @@ fun VideoActionsSheet(
                     RowDivider()
                     ListRow(Icons.Rounded.VisibilityOff, "Hide from feed") { onHide(); onDismiss() }
                 }
-                if (v.highlights.any { it.text.isNotBlank() } && HighlightContext.allowed(ctx)) {
+                RowDivider()
+                ListRow(Icons.Rounded.Share, "Share") { shareVideoLink(ctx, v.meta.title, videoId, at); onDismiss() }
+                RowDivider()
+                ListRow(Icons.Rounded.MoreHoriz, "More") { go("more") }
+            }
+            if (inLib) GroupCard {
+                ListRow(Icons.Rounded.Delete, "Remove from ObsiTube", scheme.error) { go("remove") }
+            }
+        }
+        // Everything else, in the same order in every Obsi app.
+        "more" -> Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 8.dp, end = 20.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SheetHeader("More", onBack = { step = null })
+            val isSaved = videoId in saved
+            val busy = progress[videoId]
+            val at = if (app.player.state.value.videoId == videoId) app.player.state.value.positionSec else v.positionSec
+            GroupCard(Modifier.padding(start = 12.dp)) {
+                if (onSelect != null) {
+                    ListRow(Icons.Rounded.CheckCircle, "Select") { onSelect(); onDismiss() }
                     RowDivider()
+                }
+                // In the queue: move it without dragging. Play next and Remove are the tiles on the first page.
+                val qAt = queue.indexOf(videoId)
+                if (qAt > 0) {
+                    ListRow(Icons.Rounded.ArrowUpward, "Move up in queue") { app.queue.moveUp(videoId) }
+                    RowDivider()
+                }
+                if (qAt >= 0 && qAt < queue.size - 1) {
+                    ListRow(Icons.Rounded.ArrowDownward, "Move to end of queue") { app.queue.moveToEnd(videoId) }
+                    RowDivider()
+                }
+                if (v.highlights.any { it.text.isNotBlank() } && HighlightContext.allowed(ctx)) {
                     val cr = contextRow(v.meta.id)
                     ListRow(
-                        cr.label, cr.note, cr.icon,
+                        cr.label, cr.note.takeIf { !cr.enabled || cr.label != "Make context" }, cr.icon,
                         titleColor = if (cr.enabled) androidx.compose.ui.graphics.Color.Unspecified else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
                         subtitleColor = if (cr.enabled) androidx.compose.ui.graphics.Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                         onClick = if (cr.enabled) ({ HighlightContext.makeNow(ctx, v.meta.id); onDismiss() }) else null,
                     )
+                    RowDivider()
                 }
-                RowDivider()
                 // A row you can only fail with is not offered. It shows up once there is a note to open.
                 if (videoNote(app, v) != null) {
                     ListRow(Icons.Rounded.Description, "Open note") { if (openVideoNote(ctx, app, v)) onDismiss() }
                     RowDivider()
                 }
+                // Category and tags: all the typing lives here, never on the first page.
+                if (inLib) {
+                    ListRow(Icons.Rounded.Edit, "Edit details") { go("details") }
+                    RowDivider()
+                }
+                // Audio to keep on this phone. The row says how far it is.
+                when {
+                    busy != null -> ListRow(if (busy < 0f) "Saving audio…" else "Saving audio, ${(busy * 100).toInt()}%", icon = Icons.Rounded.Download)
+                    isSaved -> ListRow(Icons.Rounded.DownloadDone, "Remove saved audio", subtitle = "${"%.0f".format(app.audio.sizeMb(videoId))} MB on this phone") {
+                        app.audio.remove(videoId)
+                        android.widget.Toast.makeText(ctx, "Removed the saved audio.", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    videoId in failed -> ListRow(Icons.Rounded.ErrorOutline, "Save audio again", subtitle = "The last try failed") { act { app.audio.saveAsync(videoId, v.meta.title) } }
+                    else -> ListRow(Icons.Rounded.Download, "Save audio for offline") { act { app.audio.saveAsync(videoId, v.meta.title) } }
+                }
+                RowDivider()
                 ListRow(Icons.Rounded.Person, "Go to ${v.meta.uploader.ifBlank { "the channel" }}") { nav.openChannelOfVideo(videoId); onDismiss() }
                 RowDivider()
-                // Where you stopped, so YouTube picks up at the same place.
-                val at = if (app.player.state.value.videoId == videoId) app.player.state.value.positionSec else v.positionSec
                 ListRow(Icons.Rounded.OpenInNew, "Open in YouTube") { openInYouTube(ctx, videoId, at); onDismiss() }
                 RowDivider()
-                ListRow(Icons.Rounded.Share, "Share the link") { shareVideoLink(ctx, v.meta.title, videoId, at); onDismiss() }
-                RowDivider()
-                ListRow(Icons.Rounded.ContentCopy, "Copy the link") { copyVideoLink(ctx, videoId, at); onDismiss() }
-            }
-
-            if (inLib) GroupCard {
-                val everyCategory = remember(videos) { videos.map { it.category }.filter { it.isNotBlank() }.distinctBy { it.lowercase() } }
-                var cat by remember(videoId) { mutableStateOf(v.category) }
-                FieldBlock("Category") {
-                    // Saved when typing stops, not on every letter: each save rewrites the whole library.
-                    PillField(cat, { cat = it }, "For example: Learning")
-                    SaveWhenIdle(cat.trim(), v.category) { c -> app.library.edit(videoId) { x -> x.copy(category = c) } }
-                    val catSuggestions = suggestFor(everyCategory, cat)
-                    if (catSuggestions.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(catSuggestions, key = { "sc$it" }) { c ->
-                                FilterChip(selected = false, onClick = { cat = c; app.library.edit(videoId) { x -> x.copy(category = c) } }, label = { Text(c) })
-                            }
-                        }
-                    }
+                ListRow(Icons.Rounded.ContentCopy, "Copy link") { copyVideoLink(ctx, videoId, at); onDismiss() }
+                if (inLib) {
+                    RowDivider()
+                    ListRow(Icons.Rounded.PushPin, if (v.pinned) "Unpin" else "Pin to the top") { app.library.edit(videoId) { it.copy(pinned = !it.pinned) } }
                 }
-                RowDivider(16.dp)
-
-                var newTag by remember(videoId) { mutableStateOf("") }
-                fun addTag(raw: String) {
-                    val t = raw.trim().removePrefix("#").replace(' ', '-')
-                    if (t.isNotEmpty()) app.library.edit(videoId) { x -> x.copy(tags = (x.tags + t).distinctBy { it.lowercase() }) }
-                    newTag = ""
-                }
-                FieldBlock("Tags") {
-                    if (v.tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        v.tags.forEach { t ->
-                            InputChip(
-                                selected = true, onClick = { app.library.edit(videoId) { x -> x.copy(tags = x.tags - t) } },
-                                label = { Text("#$t") }, trailingIcon = { Icon(Icons.Rounded.Close, "Remove $t", Modifier.size(16.dp)) },
-                            )
-                        }
-                    }
-                    PillField(
-                        newTag, { newTag = it }, "Add a tag", onDone = { addTag(newTag) },
-                        trailing = { if (newTag.isNotBlank()) IconButton(onClick = { addTag(newTag) }) { Icon(Icons.Rounded.Add, "Add tag") } },
-                    )
-                    val everyTag = remember(videos) { videos.flatMap { it.tags }.distinctBy { it.lowercase() } }
-                    val tagSuggestions = suggestFor(everyTag.filter { t -> v.tags.none { it.equals(t, true) } }, newTag.removePrefix("#"))
-                    if (tagSuggestions.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(tagSuggestions, key = { "st$it" }) { t ->
-                                FilterChip(selected = false, onClick = { addTag(t) }, label = { Text("#$t") })
-                            }
-                        }
-                    }
-                    TagIdeasRow(v.meta.title, everyTag, v.tags, { addTag(it) })
-                }
-            }
-
-            if (inLib) GroupCard {
-                ListRow(Icons.Rounded.PushPin, if (v.pinned) "Unpin" else "Pin to the top") { app.library.edit(videoId) { it.copy(pinned = !it.pinned) } }
                 // A video kept only for the queue can go to the library by hand too.
-                if (inPlaylist || !v.inLibrary) {
+                if (inLib && (inPlaylist || !v.inLibrary)) {
                     RowDivider()
                     ListRow(Icons.Rounded.Add, "Move to library") { app.library.edit(videoId) { it.copy(playlistId = "") }; onDismiss() }
                 }
-                if (!PrivateMarks.isPrivate("video", videoId)) {
+                if (inLib && !PrivateMarks.isPrivate("video", videoId)) {
                     RowDivider()
                     PrivateListRow("video", videoId) { onDismiss() }
                 }
-                RowDivider()
-                ListRow(Icons.Rounded.Delete, "Remove from ObsiTube", scheme.error) { step = "remove" }
             }
+        }
+        "details" -> Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(start = 8.dp, end = 20.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SheetHeader("Edit details", onBack = { back() })
+            CategoryTagsCard(v, videos)
         }
         "pick" -> PlaylistPickPanel(
             "Add to a playlist",
             onPick = { p -> if (videoId in p.videoIds) app.playlists.removeVideo(p.id, videoId) else app.playlists.addVideo(p.id, videoId) },
             onCreate = { name -> val p = app.playlists.create(name); app.playlists.addVideo(p.id, videoId) },
             onNew = { step = "playlist" },
-            onBack = { step = null },
+            onBack = { back() },
             picked = { p -> videoId in p.videoIds },
         )
-        "playlist" -> TextStep("New playlist", placeholder = "For example: Watch this week", saveLabel = "Create", onBack = { step = "pick" }) { name ->
+        "playlist" -> TextStep("New playlist", placeholder = "For example: Watch this week", saveLabel = "Create", onBack = { back() }) { name ->
             val p = app.playlists.create(name)
             app.playlists.addVideo(p.id, videoId)
             step = "pick"
         }
-        "remove" -> ConfirmStep("Remove this video?", "Its highlights and saved audio are removed from this phone. Your Obsidian note stays.", "Remove", "Keep", onBack = { step = null }) { app.removeVideo(videoId); onDismiss() }
+        "remove" -> ConfirmStep("Remove this video?", "Its highlights and saved audio are removed from this phone. Your Obsidian note stays.", "Remove", "Keep", onBack = { back() }) { app.removeVideo(videoId); onDismiss() }
         else -> androidx.compose.runtime.LaunchedEffect(page) { step = null }
       } }
     }
 
+}
+
+/** Category and tags of one video, saved as you type. Lives in Edit details, so a hold menu never asks you to type. */
+@Composable
+private fun CategoryTagsCard(v: SavedVideo, videos: List<SavedVideo>) {
+    val app = LocalApp.current
+    val videoId = v.meta.id
+    GroupCard(Modifier.padding(start = 12.dp)) {
+        val everyCategory = remember(videos) { videos.map { it.category }.filter { it.isNotBlank() }.distinctBy { it.lowercase() } }
+        var cat by remember(videoId) { mutableStateOf(v.category) }
+        FieldBlock("Category") {
+            // Saved when typing stops, not on every letter: each save rewrites the whole library.
+            PillField(cat, { cat = it }, "For example: Learning")
+            SaveWhenIdle(cat.trim(), v.category) { c -> app.library.edit(videoId) { x -> x.copy(category = c) } }
+            val catSuggestions = suggestFor(everyCategory, cat)
+            if (catSuggestions.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(catSuggestions, key = { "sc$it" }) { c ->
+                        FilterChip(selected = false, onClick = { cat = c; app.library.edit(videoId) { x -> x.copy(category = c) } }, label = { Text(c) })
+                    }
+                }
+            }
+        }
+        RowDivider(16.dp)
+
+        var newTag by remember(videoId) { mutableStateOf("") }
+        fun addTag(raw: String) {
+            val t = raw.trim().removePrefix("#").replace(' ', '-')
+            if (t.isNotEmpty()) app.library.edit(videoId) { x -> x.copy(tags = (x.tags + t).distinctBy { it.lowercase() }) }
+            newTag = ""
+        }
+        FieldBlock("Tags") {
+            if (v.tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                v.tags.forEach { t ->
+                    InputChip(
+                        selected = true, onClick = { app.library.edit(videoId) { x -> x.copy(tags = x.tags - t) } },
+                        label = { Text("#$t") }, trailingIcon = { Icon(Icons.Rounded.Close, "Remove $t", Modifier.size(16.dp)) },
+                    )
+                }
+            }
+            PillField(
+                newTag, { newTag = it }, "Add a tag", onDone = { addTag(newTag) },
+                trailing = { if (newTag.isNotBlank()) IconButton(onClick = { addTag(newTag) }) { Icon(Icons.Rounded.Add, "Add tag") } },
+            )
+            val everyTag = remember(videos) { videos.flatMap { it.tags }.distinctBy { it.lowercase() } }
+            val tagSuggestions = suggestFor(everyTag.filter { t -> v.tags.none { it.equals(t, true) } }, newTag.removePrefix("#"))
+            if (tagSuggestions.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(tagSuggestions, key = { "st$it" }) { t ->
+                        FilterChip(selected = false, onClick = { addTag(t) }, label = { Text("#$t") })
+                    }
+                }
+            }
+            TagIdeasRow(v.meta.title, everyTag, v.tags, { addTag(it) })
+        }
+    }
 }
 
 @Composable
