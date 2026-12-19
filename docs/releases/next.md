@@ -1,0 +1,8 @@
+- Shows work like movies: search Corner Gas or Monk, then turn two wheels to pick the season and episode. It starts at the one after the last you watched. Subtitles are found for that exact episode.
+- An episode's note is its own kind (`type: obsitube-episode`), so Reel never logs a show as a film.
+- Times are picked with scroll wheels (hours, minutes, seconds), like a clock app, when you start and with Set the time.
+- On a TV, if the phone plays or casts it, the clock pauses and starts when you pause and play. A player that tells its place sets the clock too.
+- Apps that tell no time, like many sites and casting apps, now count as "On this phone, or cast".
+- The words page lights the whole paragraph being said, not one word, so a small delay still shows the right part.
+- The words page has calm buttons like the rest of the app: a round pause and one Mark quote button.
+- The TMDB key button is quiet, with one line on what it does.
