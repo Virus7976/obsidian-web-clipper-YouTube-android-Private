@@ -91,6 +91,17 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         (vids.firstOrNull { it.title.contains("trailer", ignoreCase = true) } ?: vids.firstOrNull())?.id
     }.getOrNull()
 
+    /** YouTube search for "Find the source": the videos only, best first. */
+    override suspend fun findVideos(query: String, max: Int): List<app.obsi.core.data.VideoHit> =
+        runCatching { ChannelSource.search(youtube, query) }.getOrDefault(emptyList())
+            .filterIsInstance<ChannelSource.Hit.Vid>()
+            .map { hit -> hit.video.let { v -> app.obsi.core.data.VideoHit(v.meta.id, v.meta.title, v.channelName, v.views, v.publishedMs, v.meta.durationSec) } }
+            .take(max)
+
+    /** A video's captions, to check where a quote is said in it. */
+    override suspend fun captionsOf(videoId: String): List<app.obsi.core.data.Cue>? =
+        runCatching { youtube.captionsOnly(videoId)?.cues }.getOrNull()?.takeIf { it.isNotEmpty() }
+
     /** A highlight picked in search: the reader scrolls to it when it opens. Video id and second. */
     val pendingSeek = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, Double>?>(null)
 
@@ -199,6 +210,19 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
             override fun knownTags() = library.list().flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
         }
         app.obsi.core.ai.HighlightContext.start(this, library.videos)
+        // Find the source: who first said a quote heard in a mix. Wikiquote, then YouTube's captions. See SourceFinder.
+        app.obsi.core.source.SourceFinder.host = object : app.obsi.core.source.SourceFinder.Host {
+            override fun items() = library.list().filter { it.highlights.isNotEmpty() }.map { v ->
+                app.obsi.core.source.SourceFinder.Item(
+                    v.meta.id, v.meta.title, v.meta.author, "video", v.highlights,
+                    channel = v.meta.uploader, description = v.meta.description, videoId = v.meta.id, notePath = v.notePath,
+                )
+            }
+            override fun save(itemId: String, highlightId: String, source: app.obsi.core.data.QuoteSource?) {
+                library.edit(itemId) { x -> x.copy(highlights = x.highlights.map { if (it.id == highlightId) it.copy(source = source) else it }) }
+            }
+        }
+        app.obsi.core.source.SourceFinder.start(this, library.videos)
         app.obsi.core.ui.Dictionary.start(this)
         feed = app.marginalia.data.FeedStore(this, subscriptions, youtube)
         val finder = StreamFinder(youtube) { settings.value }

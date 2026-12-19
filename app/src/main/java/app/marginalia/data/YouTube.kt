@@ -159,8 +159,8 @@ class YouTube(private val settings: () -> AppSettings) {
         return null
     }
 
-    /** Only the captions of [id], with no lyrics and no other tries. */
-    private suspend fun captionsOnly(id: String): TranscriptData? {
+    /** Only the captions of [id], with no lyrics and no other tries. Also used by "Find the source". */
+    internal suspend fun captionsOnly(id: String): TranscriptData? {
         for (client in listOf("ANDROID", "IOS")) {
             val resp = runCatching { playerResponse(id, client) }.getOrNull() ?: continue
             val found = captionTracks(resp)
