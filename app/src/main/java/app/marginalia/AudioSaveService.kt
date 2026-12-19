@@ -1,5 +1,7 @@
 package app.marginalia
 
+import app.obsi.core.notify.NoticeIds
+import app.obsi.core.notify.ObsiNotify
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -52,24 +54,21 @@ class AudioSaveService : Service() {
 
     private fun build(progress: Map<String, Float>): android.app.Notification {
         val nm = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26 && nm?.getNotificationChannel(CHANNEL) == null) {
-            nm?.createNotificationChannel(NotificationChannel(CHANNEL, "Saving audio", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
-        }
+        // The same "Background work" channel and look as every other job notice (core ObsiNotify).
+        ObsiNotify.ensure(this, CHANNEL.id, CHANNEL.label, CHANNEL.importance, CHANNEL.about)
+        if (Build.VERSION.SDK_INT >= 26 && !oldChannelGone) { oldChannelGone = true; runCatching { nm?.deleteNotificationChannel(OLD_CHANNEL) } }
         val left = progress.size
-        // The one moving now, as a bar; the others wait their turn.
-        val now = progress.values.filter { it >= 0f }.maxOrNull()
-        val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
-            PendingIntent.getActivity(this, NOTIFICATION, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        }
-        return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+        // The one moving now, as a bar; the others wait their turn. A tap opens that video.
+        val moving = progress.entries.filter { it.value >= 0f }.maxByOrNull { it.value }
+        val now = moving?.value
+        val b = ObsiNotify.builder(this, CHANNEL.id)
             .setContentTitle(if (left == 1) "Saving audio for offline" else "Saving audio: $left left")
             .setContentText(now?.let { "${(it * 100).toInt()}%" } ?: "Starting")
             .setProgress(100, ((now ?: 0f) * 100).toInt(), now == null)
-            .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+            .setOngoing(true).setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .apply { if (open != null) setContentIntent(open) }
-            .build()
+        moving?.key?.let { id -> ObsiNotify.openItem(this, id)?.let { b.setContentIntent(it) } }
+        return b.build()
     }
 
     override fun onDestroy() {
@@ -78,8 +77,11 @@ class AudioSaveService : Service() {
     }
 
     companion object {
-        private const val CHANNEL = "audio-save"
-        private const val NOTIFICATION = 7420
+        private val CHANNEL = ObsiNotify.Channel.Work
+        /** Its own channel before; one channel for all background work now. */
+        private const val OLD_CHANNEL = "audio-save"
+        @Volatile private var oldChannelGone = false
+        private const val NOTIFICATION = NoticeIds.AUDIO_SAVE
 
         /** Starts it, once saving begins. Safe to call again: it keeps one notification. */
         fun start(context: Context) {
