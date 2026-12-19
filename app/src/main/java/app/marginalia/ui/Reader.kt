@@ -848,9 +848,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 transcript?.let { YouTube.toLines(it.cues, settings.lineLength, video.chapters) }.orEmpty()
             },
             onDismiss = { showSave = false },
-            onDone = { message, ok ->
+            onDone = { message, _ ->
                 showSave = false
-                if (ok) app.library.edit(videoId) { it.copy(clippedAt = System.currentTimeMillis()) }
                 scope.launch { snackbar.showSnackbar(message) }
             },
         )

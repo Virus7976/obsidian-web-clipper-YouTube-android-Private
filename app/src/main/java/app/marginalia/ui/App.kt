@@ -210,9 +210,8 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                         video = video,
                         lines = lines,
                         onDismiss = { app.askSave.value = null },
-                        onDone = { message, ok ->
+                        onDone = { message, _ ->
                             app.askSave.value = null
-                            if (ok) app.library.edit(id) { it.copy(clippedAt = System.currentTimeMillis()) }
                             android.widget.Toast.makeText(ctx, message, android.widget.Toast.LENGTH_LONG).show()
                         },
                     )
