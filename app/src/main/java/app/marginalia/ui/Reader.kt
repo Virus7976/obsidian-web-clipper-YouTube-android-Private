@@ -14,6 +14,7 @@ import app.obsi.core.*
 import app.obsi.core.data.*
 import app.obsi.core.obsidian.*
 import app.obsi.core.ui.*
+import app.obsi.core.time.TimeClient
 import app.obsi.core.update.*
 import app.obsi.core.link.*
 import app.obsi.core.share.*
@@ -599,9 +600,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             // ObsiTime: what you are tracking, and "Track Watching/<channel>?" while a video plays. Shows nothing
             // when ObsiTime is not on the phone.
             if (!immersive && !collapsed) {
-                app.obsi.core.ui.TimeChip(
+                TimeChip(
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    suggest = if (playing) app.obsi.core.time.TimeClient.suggestion("Watching", video.meta.author.ifBlank { video.meta.title }, null) else null,
+                    suggest = if (playing) TimeClient.suggestion("Watching", video.meta.author.ifBlank { video.meta.title }, null) else null,
                 )
             }
 
