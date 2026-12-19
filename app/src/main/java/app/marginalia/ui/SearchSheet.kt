@@ -190,7 +190,8 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
                     findByMeaning(query)
                     // One row looks the words up in the dictionary, spelled however.
                     lookUpWord(query)
-                    items(shown, key = { it.kind.name + "|" + it.videoId + "|" + it.sec + "|" + it.ref + "|" + it.title }) { h ->
+                    // Keys must never repeat, or the list crashes: the same word twice in one caption line is two hits.
+                    items(shown.distinctBy { it.key }, key = { it.key }) { h ->
                         HitRow(h) { open(h) }
                     }
                     otherAppsResults(others, query)
@@ -225,7 +226,7 @@ private fun EmptyState(
             .map { (v, h) ->
                 Hit(
                     HitKind.Highlight, v.meta.title, YouTube.formatTime(h.startSec),
-                    snippet = h.text.ifBlank { h.note }.take(140), videoId = v.meta.id, sec = h.startSec, color = h.color,
+                    snippet = h.text.ifBlank { h.note }.take(140), videoId = v.meta.id, sec = h.startSec, color = h.color, id = h.id,
                 )
             }
     }
@@ -250,7 +251,7 @@ private fun EmptyState(
                     style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant,
                 )
             }
-            items(latest, key = { "l" + it.videoId + it.sec }) { h -> HitRow(h) { onOpen(h) } }
+            items(latest.distinctBy { it.key }, key = { "l" + it.key }) { h -> HitRow(h) { onOpen(h) } }
         } else if (recent.isEmpty()) {
             item("none") {
                 Text(

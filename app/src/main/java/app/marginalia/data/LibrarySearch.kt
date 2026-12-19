@@ -28,7 +28,12 @@ data class Hit(
     /** Playlist id or channel address. */
     val ref: String = "",
     val color: Int = 0,
-)
+    /** The highlight's own id, for a highlight hit: two highlights can start on the same second. */
+    val id: String = "",
+) {
+    /** A key no other row in the same list has: a word found twice in one line differs by where it starts. */
+    val key: String get() = listOf(kind.name, videoId, sec.toString(), ref, id, snippetMatch?.first?.toString() ?: "", title).joinToString("|")
+}
 
 /**
  * Search over everything you saved, in the spirit of Obsidian's Omnisearch.
@@ -112,7 +117,7 @@ object LibrarySearch {
                 HitKind.Highlight, v.meta.title,
                 YouTube.formatTime(h.startSec) + if (note.isNotBlank() && from === text) " · " + note.take(80) else "",
                 snippet = snip?.first ?: from.take(140), snippetMatch = snip?.second, score = s,
-                videoId = v.meta.id, sec = h.startSec, color = h.color,
+                videoId = v.meta.id, sec = h.startSec, color = h.color, id = h.id,
             )
         }
         out += marks.sortedByDescending { it.score }.take(MAX_HIGHLIGHTS)
