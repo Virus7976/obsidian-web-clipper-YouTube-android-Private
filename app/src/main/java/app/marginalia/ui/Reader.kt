@@ -521,6 +521,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 ActionMenu(
                     quick, settings.quickButtons ?: listOf("find", "follow", "text", "listen"),
                     onPicked = { keys -> app.settings.update { it.copy(quickButtons = keys) } },
+                    close = { menu = false },
                 ) { _ ->
                 val sleepAt by app.player.sleepAt.collectAsState()
                 val loopWhole by app.player.loop.collectAsState()
