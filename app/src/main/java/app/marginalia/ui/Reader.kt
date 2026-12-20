@@ -490,6 +490,10 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 onJump = { noteJump(it); app.player.seekTo(it) },
                 full = watchFull, onFull = { collapsed = false; editingId = null; searching = false; watchFull = !watchFull },
                 menuOpen = menu, onMenu = { menu = it },
+                // ObsiTime: now and then what you track slides out of ⋮; while a video plays it may offer
+                // "Track Watching/<channel>?" once. Nothing when ObsiTime is not on the phone.
+                timeSuggest = if (playing) TimeClient.suggestion("Watching", video.meta.author.ifBlank { video.meta.title }, null) else null,
+                peekBusy = searching || editingId != null,
             ) {
                 // Quick buttons you pick, then what is about the video, as a short list. The menu is the core's ActionMenu.
                 val nav = LocalNav.current
@@ -594,15 +598,6 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     },
                     onStep = { d -> tview?.goToMatch(matchAt + d)?.let { matchAt = it } },
                     onClose = { searching = false },
-                )
-            }
-
-            // ObsiTime: what you are tracking, and "Track Watching/<channel>?" while a video plays. Shows nothing
-            // when ObsiTime is not on the phone.
-            if (!immersive && !collapsed) {
-                TimeChip(
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    suggest = if (playing) TimeClient.suggestion("Watching", video.meta.author.ifBlank { video.meta.title }, null) else null,
                 )
             }
 
