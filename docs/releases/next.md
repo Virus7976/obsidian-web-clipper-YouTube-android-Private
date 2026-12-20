@@ -1,7 +1,7 @@
 - The ObsiTime timer no longer takes a row under the video. Now and then it slides out of ⋮ ("● School · 19m") for a few seconds, then goes back. Tap it for Stop, Switch or Open ObsiTime.
 - Settings › Look › "Show the running timer now and then" turns it off.
 - "Your Obsi apps" in Settings shows each app's full name at any text size.
-- Swiping the bottom bar to another Obsi app now opens it from the side your finger came from, both ways (before it always slid in the same way).
+- Swiping the bottom bar to another Obsi app no longer always slides in the same way.
 - Settings › AI service has one new switch at the top, Auto. With it on, tags, empty fields like Big Idea, word notes and highlight context are filled in the background.
 - With Auto on, tag ideas are added to a highlight or a video by themselves. A line under the tags says "Added #a #b" and has Undo.
 - A field filled in by itself shows Undo under it. After Undo, Write it for me is back.
