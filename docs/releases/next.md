@@ -1,3 +1,4 @@
 - The ObsiTime timer no longer takes a row under the video. Now and then it slides out of ⋮ ("● School · 19m") for a few seconds, then goes back. Tap it for Stop, Switch or Open ObsiTime.
 - Settings › Look › "Show the running timer now and then" turns it off.
 - "Your Obsi apps" in Settings shows each app's full name at any text size.
+- Swiping the bottom bar to another Obsi app now opens it from the side your finger came from, both ways (before it always slid in the same way).
