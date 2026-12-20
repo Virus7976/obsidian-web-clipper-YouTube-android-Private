@@ -1,0 +1,4 @@
+- The Now playing widget shows the movie you are watching: its title, where it plays, its time, and Play or Pause.
+- On the widget, Play, Pause and the 10 second jumps work the movie's own player, including a movie cast to the TV. The highlighter saves the line just said.
+- Captions scroll smoothly while a movie plays: the line being said glides into place instead of jumping.
+- Video transcripts follow along smoothly too.
