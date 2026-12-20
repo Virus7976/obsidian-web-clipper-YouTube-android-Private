@@ -14,8 +14,8 @@ android {
         applicationId = "app.marginalia"
         minSdk = 26
         targetSdk = 36
-        versionCode = 175
-        versionName = "2.93.0"
+        versionCode = 176
+        versionName = "2.93.1"
         // Keys for films and subtitles that ship with the app, so movie quotes work with nothing to set up.
         // They come from GitHub secrets at release time and never live in the repo. Without them the
         // strings stay empty (obsi-core's obsi_movie_keys.xml) and the user adds a free key once.
@@ -109,7 +109,7 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.8.0")
 
     // Playback fallback maintained by the NewPipe team. The auto-update workflow bumps this line.
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.2")
     // installers: Shizuku, and wireless ADB (libadb-android) for installing updates without the system prompt
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
