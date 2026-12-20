@@ -14,6 +14,8 @@
     <!-- Movie quotes: the last 30 seconds of sound, only while you watch on a TV with "listen" picked. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Save scene: one screen grab of a movie playing on this phone, asked each time (Android 14 and up). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
@@ -189,6 +191,19 @@
             </intent-filter>
         </service>
         <receiver android:name="app.obsi.core.movie.MovieActions" android:exported="false" />
+        <!-- Save scene (from obsi-core): a see-through screen that finds the picture, and asks Android for a
+             screen grab only when it must; the grab is one picture taken by a short foreground service. -->
+        <activity
+            android:name="app.obsi.core.movie.SceneActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale" />
+        <service
+            android:name="app.obsi.core.movie.SceneCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
         <receiver android:name=".ReviewReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
