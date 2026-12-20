@@ -1,0 +1,3 @@
+- Highlight from the notification or the lock screen now shows "Quote saved" with the words. Type a note to it right there, or tap Remove if it was a pocket tap.
+- Long-press the app icon: Watch offers the video you usually watch at this time of day.
+- A light tick when you tap Mark quote.
