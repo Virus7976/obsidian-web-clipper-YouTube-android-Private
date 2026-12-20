@@ -524,7 +524,11 @@ fun HomeScreen(
                             icon = Icons.Rounded.Movie,
                             value = if (watching == null) glanceCount(movieList.sumOf { it.quotes.size }) else null,
                             onClick = { nav.openMovies() },
-                            trailing = if (watching != null) ({ RowAction("Mark quote", { MovieMarker.mark(ctx)?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_SHORT).show() } }) }) else null,
+                            trailing = if (watching != null) ({
+                                val view = androidx.compose.ui.platform.LocalView.current
+                                // A light tick: the moment is caught, so the eyes can stay on the film.
+                                RowAction("Mark quote", { app.obsi.core.phone.Haptics.start(view); MovieMarker.mark(ctx)?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_SHORT).show() } })
+                            }) else null,
                         )
                     }
                     if (savedCount > 0) ListRow("Highlights", icon = Icons.Rounded.BorderColor, value = glanceCount(savedCount), onClick = nav.openHighlights)

@@ -35,7 +35,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
-class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.core.widget.WidgetPlayerApp, WidgetSource {
+class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi.core.widget.WidgetPlayerApp, WidgetSource, app.obsi.core.notify.NoticeHost {
     override lateinit var settings: SettingsStore
         private set
     lateinit var library: Library
@@ -716,6 +716,26 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
     // ---------- the shared player's service and lock screen ----------
 
     override val playerAppName = "ObsiTube"
+
+    /** The app icon's Continue says what you do here. */
+    override val continueWord = "Watch"
+
+    /**
+     * Highlight on the media notification or the lock screen: "Quote saved" with the words, a box to add a note to
+     * that quote, and Remove for a tap made in a pocket. In place of the toast.
+     */
+    override val highlightNotice = app.obsi.core.player.HighlightNotice(title = "Quote saved", reply = "Add a note", hint = "Your note on this quote", kind = "quote")
+
+    /** A note typed under "Quote saved" goes on that quote, and from there into the video's Obsidian note. */
+    override suspend fun noticeReply(context: android.content.Context, kind: String, item: String, ref: String, text: String): String? =
+        if (kind == highlightNotice.kind && QuickHighlight.note(lockHost, item, ref, text)) "Note saved" else null
+
+    /** Remove under "Quote saved": the quote goes again. */
+    override suspend fun noticeAct(context: android.content.Context, kind: String, item: String, ref: String): Boolean {
+        if (kind != highlightNotice.removeKind) return false
+        QuickHighlight.remove(lockHost, item, ref)
+        return true
+    }
 
     override val lockHost by lazy { app.marginalia.ui.AppLockHost(this) }
 
