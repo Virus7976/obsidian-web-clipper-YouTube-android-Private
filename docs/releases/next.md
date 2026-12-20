@@ -1,0 +1,5 @@
+- Save scene: while a movie plays on this phone, a camera button beside Mark quote keeps the exact frame in the movie's note, with the line said then.
+- Hold Mark quote for more: Just this moment marks the time alone, even while a line is said, so you can write why. Quote and scene, and Scene only, show there when the frame can be grabbed.
+- A moment shows in the note as its time link, with your note after it.
+- Save scene is on the movie notification too, when the movie plays on this phone.
+- Your scenes show in a grid on the movie's page. Tap to view, hold to share or remove.
