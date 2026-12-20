@@ -1,5 +1,6 @@
 package app.marginalia.ui
 
+import app.obsi.core.phone.Haptics
 import app.obsi.core.ui.PrivateMovies
 import app.obsi.core.ui.notPrivatePlaylists
 import app.obsi.core.ui.notPrivate
@@ -527,7 +528,7 @@ fun HomeScreen(
                             trailing = if (watching != null) ({
                                 val view = androidx.compose.ui.platform.LocalView.current
                                 // A light tick: the moment is caught, so the eyes can stay on the film.
-                                RowAction("Mark quote", { app.obsi.core.phone.Haptics.start(view); MovieMarker.mark(ctx)?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_SHORT).show() } })
+                                RowAction("Mark quote", { Haptics.start(view); MovieMarker.mark(ctx)?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_SHORT).show() } })
                             }) else null,
                         )
                     }
