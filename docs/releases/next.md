@@ -4,3 +4,6 @@
 - While Private is open, a private video's hold menu and the select bar have Make not private.
 - Settings › Private has Lock now, and says that its things show in your library while it is open.
 - A private video that is playing says "Private" on the notification and the Now playing widget, with no picture. The bar at the bottom of Home says "Private" too while Private is locked. The lock screen player does not open for it. It keeps playing.
+- With Auto on (Settings › AI service), saved videos with no tags get a few tags by themselves: when you save one, and the ones saved before, one every few seconds while the app is open. Your own tags are used first.
+- Settings › AI service: "Tag untagged videos now", how far it is while it runs, and Undo for the last run. Private videos and videos in a private playlist are never sent.
+- Open a video's Edit sheet after it was tagged this way: "Added #a #b · Undo" shows once.
