@@ -218,6 +218,28 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
             override fun knownTags() = (shownVideos().flatMap { x -> x.tags + x.highlights.flatMap { it.tags } } + app.obsi.core.movie.MovieNotes.tags(this@MarginaliaApp)).groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
         }
         app.obsi.core.ai.HighlightContext.start(this, kotlinx.coroutines.flow.merge(library.videos, app.obsi.core.movie.Movies.store(this).movies))
+        // Tags for saved videos with none: when saved, and the ones saved before, slowly. Settings > AI.
+        app.obsi.core.ai.AutoTags.host = object : app.obsi.core.ai.AutoTags.Host {
+            override val nouns = "videos"
+            override fun items(): List<app.obsi.core.ai.AutoTags.Item> {
+                // Private videos, and videos in a private playlist, never go to the AI service.
+                val privateLists = playlists.all.value.map { it.id }.toSet() - shownPlaylists().map { it.id }.toSet()
+                return library.videos.value.filter { !app.marginalia.data.SavedVideo.held(it.playlistId) }.map { v ->
+                    app.obsi.core.ai.AutoTags.Item(
+                        v.meta.id, v.meta.title, v.tags, added = v.addedAt,
+                        private = app.obsi.core.lock.PrivateMarks.isPrivate("video", v.meta.id) || v.playlistId in privateLists,
+                    )
+                }
+            }
+            override fun about(id: String): String {
+                val v = library.videos.value.firstOrNull { it.meta.id == id } ?: return ""
+                return listOf(v.meta.uploader, v.meta.description).filter { it.isNotBlank() }.joinToString("\n")
+            }
+            override fun knownTags() = shownVideos().flatMap { x -> x.tags + x.highlights.flatMap { it.tags } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+            override fun addTags(id: String, tags: List<String>) { library.edit(id) { x -> x.copy(tags = (x.tags + tags).distinctBy { it.lowercase() }) } }
+            override fun removeTags(id: String, tags: List<String>) { library.edit(id) { x -> x.copy(tags = x.tags.filterNot { t -> tags.any { it.equals(t, true) } }) } }
+        }
+        app.obsi.core.ai.AutoTags.start(this, library.videos)
         // Find the source: who first said a quote heard in a mix. Wikiquote, then YouTube's captions. See SourceFinder.
         app.obsi.core.source.SourceFinder.host = object : app.obsi.core.source.SourceFinder.Host {
             // Private videos are never looked up on the web.
