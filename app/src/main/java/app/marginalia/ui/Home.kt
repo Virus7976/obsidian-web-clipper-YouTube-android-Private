@@ -135,6 +135,9 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import app.obsi.core.lock.PrivateMark
+import app.obsi.core.lock.PrivateMarks
+import app.obsi.core.lock.PrivateLock
 
 @Composable
 fun HomeScreen(
@@ -415,7 +418,8 @@ fun HomeScreen(
                 onRemove = { app.queue.remove(it) },
                 onMore = { actionsInPlaylist = false; actionsFor = it },
                 onShuffle = { app.queue.putFirst(queue.shuffled()) },
-                onPlay = { queue.firstOrNull { app.library.get(it) != null }?.let { id -> app.queue.remove(id); onOpen(id) } },
+                // The first one the queue shows: a private one waits while Settings › Private is locked.
+                onPlay = { queue.firstOrNull { it in videoById }?.let { id -> app.queue.remove(id); onOpen(id) } },
                 onSave = { feedSaving = queue.mapNotNull { id -> videoById[id]?.meta } },
             )
 
@@ -658,6 +662,10 @@ fun HomeScreen(
                 // A video kept only for a playlist or the queue can go to the library, like its hold menu.
                 moveToLibrary = if (picked.any { it.playlistId.isNotEmpty() }) ({ editPicked(ids, BulkWords::toLibrary) { it.copy(playlistId = "") }; clear() }) else null,
                 makePrivate = { bulkMakePrivate("video", ids) { said, undo -> bulkNotice(said, undo) }; clear() },
+                // Private videos show here while Settings › Private is open.
+                makeNotPrivate = if (PrivateLock.revealed.value && ids.any { PrivateMarks.isPrivate("video", it) }) ({
+                    bulkMakeNotPrivate("video", ids) { said, undo -> bulkNotice(said, undo) }; clear()
+                }) else null,
                 extra = extra,
                 selectAll = selectAll,
                 remove = remove, removeLabel = removeLabel,
@@ -826,13 +834,16 @@ private fun NowPlayingBar(modifier: Modifier, onOpen: (String) -> Unit) {
     val app = LocalApp.current
     val player by app.player.state.collectAsState()
     val nowId = player.videoId
+    // A private video playing while Settings › Private is locked: "Private", no picture.
+    val inLists by PrivateMarks.inLists.collectAsState()
+    val hide = nowId != null && PrivateMark.keyOf("video", nowId) in inLists
     MediaBar(
-        visible = nowId != null, title = player.title, author = player.author, playing = player.playing,
+        visible = nowId != null, title = if (hide) "Private" else player.title, author = if (hide) "" else player.author, playing = player.playing,
         onOpen = { nowId?.let(onOpen) }, onToggle = { app.player.toggle() }, onStop = { app.player.stop() },
     ) {
         // A video is a wide picture. A circle would cut most of it away.
         AsyncImage(
-            model = nowId?.let { "https://i.ytimg.com/vi/$it/mqdefault.jpg" },
+            model = nowId?.takeIf { !hide }?.let { "https://i.ytimg.com/vi/$it/mqdefault.jpg" },
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.height(40.dp).aspectRatio(16 / 9f).clip(RoundedCornerShape(20.dp)),

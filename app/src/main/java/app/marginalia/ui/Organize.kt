@@ -388,7 +388,8 @@ fun VideoActionsSheet(
                     RowDivider()
                     ListRow(Icons.Rounded.Add, "Move to library") { app.library.edit(videoId) { it.copy(playlistId = "") }; onDismiss() }
                 }
-                if (inLib && !PrivateMarks.isPrivate("video", videoId)) {
+                // Make private; on a private video (seen while Settings › Private is open), Make not private.
+                if (inLib) {
                     RowDivider()
                     PrivateListRow("video", videoId) { onDismiss() }
                 }

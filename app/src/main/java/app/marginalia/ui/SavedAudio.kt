@@ -53,8 +53,8 @@ fun SavedAudioPage(onBack: () -> Unit) {
     val videos by app.library.videos.collectAsState()
     var confirmAll by remember { mutableStateOf(false) }
     // Biggest first: those free the most room. File sizes are read off the main thread.
-    // A private video's name does not show here.
-    val hiddenMarks by PrivateMarks.hidden.collectAsState()
+    // A private video's name does not show here, unless Settings › Private is open.
+    val hiddenMarks by PrivateMarks.inLists.collectAsState()
     val titles = remember(videos, hiddenMarks) {
         videos.associate { it.meta.id to if (PrivateMark.keyOf("video", it.meta.id) in hiddenMarks) "Private video" else it.meta.title }
     }

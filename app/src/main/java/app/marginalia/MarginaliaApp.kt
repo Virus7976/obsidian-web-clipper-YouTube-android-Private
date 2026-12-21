@@ -243,6 +243,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         }
         player = PlayerHost(this, app.marginalia.player.YouTubeSource(this, finder, { audio }, { settings.value }), { settings.value })
         player.artworkFor = { id -> "https://i.ytimg.com/vi/$id/hqdefault.jpg" }
+        // A private video says "Private" on the notification and the Now playing widget, and skips the lock screen player.
+        player.isPrivate = { id -> app.obsi.core.lock.PrivateMarks.isPrivate("video", id) }
         // Songs start as sound only: the picture costs about five times the battery. Tap Watch to see it.
         player.soundOnly = { id ->
             library.get(id)?.let { v ->
