@@ -1,2 +1,6 @@
 - The Highlight of the day and Review widgets now use your phone's colours, like the other Obsi widgets.
 - Groundwork for Auto track.
+- Opening Settings › Private now puts your private videos, playlists, channels and films into the normal library (All, search, playlists, queue, Movies), with play, queue, play next, highlights and every hold-menu action. They leave again when it locks: when you leave the app, tap Lock now, or after 3 minutes without a touch.
+- While Private is open, a private video's hold menu and the select bar have Make not private.
+- Settings › Private has Lock now, and says that its things show in your library while it is open.
+- A private video that is playing says "Private" on the notification and the Now playing widget, with no picture. The bar at the bottom of Home says "Private" too while Private is locked. The lock screen player does not open for it. It keeps playing.
