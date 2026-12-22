@@ -755,7 +755,8 @@ fun LazyListScope.queueTab(
     val now = nowId?.let { id -> videos.firstOrNull { it.meta.id == id } }
     if (now != null) {
         item("q-now") { GroupLabel("Playing now", Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp)) }
-        item("q-now-row") { QueueRow(now, onClick = { onOpenVideo(now.meta.id) }, onLongClick = { onMore(now.meta.id) }) }
+        // No button of its own: saving shows as a ring on the picture's corner, not as "Saving 45%".
+        item("q-now-row") { QueueRow(now, onClick = { onOpenVideo(now.meta.id) }, onLongClick = { onMore(now.meta.id) }, savingOnThumb = true) }
     }
     // Only what can be shown: an id no longer in the library has no row, and is not counted.
     val byId = videos.associateBy { it.meta.id }
@@ -787,8 +788,11 @@ fun LazyListScope.queueTab(
         }
     }
     items(rows, key = { "q" + it.meta.id }) { v ->
-        androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { QueueRow(v, onClick = { onOpenVideo(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, trailing = {
-            IconButton(onClick = { onRemove(v.meta.id) }) { Icon(Icons.Rounded.Close, "Remove from queue", tint = MaterialTheme.colorScheme.outline) }
+        // Saving the audio shows as a ring round the row's own button (Remove), not as "Saving 45%".
+        androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { QueueRow(v, onClick = { onOpenVideo(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, savingOnTrailing = true, trailing = {
+            SavingRing(v.meta.id) {
+                IconButton(onClick = { onRemove(v.meta.id) }) { Icon(Icons.Rounded.Close, "Remove from queue", tint = MaterialTheme.colorScheme.outline) }
+            }
         }) }
     }
 }
@@ -796,8 +800,10 @@ fun LazyListScope.queueTab(
 @Composable
 fun QueueRow(
     v: SavedVideo, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}, picked: Boolean? = null,
-    /** True when [trailing] is a [MoreButton] with a saving ring, so the row does not say "Saving" as well. */
+    /** True when [trailing] shows saving as a ring ([MoreButton] with savingId, or [SavingRing]), so the row does not say "Saving" as well. */
     savingOnTrailing: Boolean = false,
+    /** True for a row with no button of its own: saving shows as a small ring on the picture's corner. */
+    savingOnThumb: Boolean = false,
 ) {
     val app = LocalApp.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -807,14 +813,17 @@ fun QueueRow(
         }, onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = v.meta.thumb, contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.width(104.dp).androidxAspect().clip(RoundedCornerShape(Radius.thumb)),
-        )
+        Box {
+            AsyncImage(
+                model = v.meta.thumb, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.width(104.dp).androidxAspect().clip(RoundedCornerShape(Radius.thumb)),
+            )
+            if (savingOnThumb) ThumbSavingRing(v.meta.id, Modifier.align(Alignment.BottomEnd).padding(4.dp))
+        }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             Text(v.meta.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OfflineBadge(v.meta.id, showSaving = !savingOnTrailing)
+            OfflineBadge(v.meta.id, showSaving = !savingOnTrailing && !savingOnThumb)
         }
         when (picked) {
             true -> Icon(Icons.Rounded.CheckCircle, "Picked", Modifier.padding(12.dp), tint = MaterialTheme.colorScheme.primary)
@@ -822,6 +831,45 @@ fun QueueRow(
             null -> {}
         }
         trailing()
+    }
+}
+
+/**
+ * A row's own button with that video's audio being saved shown as a ring round it, in place of a "Saving 45%"
+ * line in the row.
+ */
+@Composable
+fun SavingRing(id: String, content: @Composable () -> Unit) {
+    val app = LocalApp.current
+    // Each ring reads only its own video, so one download does not redraw every row.
+    val busy by remember(id) { app.audio.progress.map { it[id] }.distinctUntilChanged() }.collectAsState(app.audio.progress.value[id])
+    val now = busy
+    StateRing(
+        visible = now != null, progress = now?.coerceAtLeast(0f),
+        modifier = Modifier.semantics {
+            if (now != null) stateDescription = if (now < 0f) "Saving audio" else "Saving audio, ${(now * 100).toInt()}%"
+        },
+    ) { content() }
+}
+
+/** For a row with no button: the audio being saved, as a small ring on a dark dot in the picture's corner. */
+@Composable
+private fun ThumbSavingRing(id: String, modifier: Modifier = Modifier) {
+    val app = LocalApp.current
+    val busy by remember(id) { app.audio.progress.map { it[id] }.distinctUntilChanged() }.collectAsState(app.audio.progress.value[id])
+    val now = busy
+    androidx.compose.animation.AnimatedVisibility(
+        visible = now != null, modifier = modifier,
+        enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut(),
+    ) {
+        Box(
+            Modifier.size(24.dp)
+                .background(androidx.compose.ui.graphics.Color(0x99000000), androidx.compose.foundation.shape.CircleShape)
+                .semantics { stateDescription = if ((now ?: -1f) < 0f) "Saving audio" else "Saving audio, ${((now ?: 0f) * 100).toInt()}%" },
+            contentAlignment = Alignment.Center,
+        ) {
+            StateRing(visible = true, progress = now?.coerceAtLeast(0f), color = androidx.compose.ui.graphics.Color.White, diameter = 18.dp) {}
+        }
     }
 }
 
