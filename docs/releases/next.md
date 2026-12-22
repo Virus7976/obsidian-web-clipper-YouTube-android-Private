@@ -14,3 +14,6 @@
 - Long jobs like making context no longer drop a card over the top of every screen. A thin ring round the reader's ⋮ fills as they go, and the top of the ⋮ menu says what is running.
 - If a job does not work, a short message says so once (the notification still has it).
 - Menus now grow out of the button you tapped and shrink back into it when they close.
+- In a playlist, a video whose audio is saving shows a ring round its ⋮ instead of "Saving 45%" in the row.
+- The playlist Save audio button fills up as the audio saves, and cannot be tapped twice.
+- After deleting a quote, Undo shows in the same notice as every other Undo.
