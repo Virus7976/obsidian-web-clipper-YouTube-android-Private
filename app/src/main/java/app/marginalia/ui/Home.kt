@@ -515,7 +515,7 @@ fun HomeScreen(
                     val pickedSet = libPicked.orEmpty().toSet()
                     items(shown, key = { "p" + it.meta.id }) { v ->
                         val toggle = { libPicked = libPicked?.let { if (v.meta.id in it) it - v.meta.id else it + v.meta.id } }
-                        QueueRow(v, onClick = toggle, onLongClick = toggle, picked = v.meta.id in pickedSet)
+                        QueueRow(v, onClick = toggle, onLongClick = toggle, picked = v.meta.id in pickedSet, savingOnThumb = true)
                     }
                 } else when (settings.libraryLayout) {
                     "grid" -> items(shown.chunked(2), key = { "g" + it.first().meta.id }) { pair -> VideoGridRow(pair, onOpen, more) }
