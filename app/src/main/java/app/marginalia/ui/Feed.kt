@@ -236,7 +236,7 @@ fun ChannelVideoRow(
             )
         }
         // One quiet three-dot button at the end, like every other list. Everything else is in its menu.
-        if (onOptions != null && picked == null) MoreButton(onOptions)
+        if (onOptions != null && picked == null) MoreButton(onClick = onOptions)
     }
 }
 

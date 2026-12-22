@@ -111,6 +111,8 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 
 val LibrarySorts = listOf(
     "recent" to "Recent",
@@ -571,10 +573,30 @@ private fun ActionTile(
     }
 }
 
-/** The three-dot button that opens the sheet. */
+/**
+ * The three-dot button that opens the sheet. With [savingId], that video's audio being saved shows as a ring
+ * round it, in place of a "Saving 45%" line in the row.
+ */
 @Composable
-fun MoreButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick) { Icon(Icons.Rounded.MoreVert, "More", tint = MaterialTheme.colorScheme.outline) }
+fun MoreButton(savingId: String? = null, onClick: () -> Unit) {
+    if (savingId == null) {
+        IconButton(onClick = onClick) { Icon(Icons.Rounded.MoreVert, "More", tint = MaterialTheme.colorScheme.outline) }
+        return
+    }
+    val app = LocalApp.current
+    // Each button reads only its own video, so one download does not redraw every row.
+    val busy by remember(savingId) { app.audio.progress.map { it[savingId] }.distinctUntilChanged() }.collectAsState(app.audio.progress.value[savingId])
+    val now = busy
+    StateRing(
+        visible = now != null, progress = now?.coerceAtLeast(0f),
+    ) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.semantics {
+                if (now != null) stateDescription = if (now < 0f) "Saving audio" else "Saving audio, ${(now * 100).toInt()}%"
+            },
+        ) { Icon(Icons.Rounded.MoreVert, "More", tint = MaterialTheme.colorScheme.outline) }
+    }
 }
 
 // ---------- playlists tab ----------
@@ -607,8 +629,9 @@ fun LazyListScope.playlistsTab(
         QueueRow(
             v, onClick = { if (picked != null) onPick(v.meta.id) else onOpenVideo(v.meta.id) },
             onLongClick = { if (picked != null) onPick(v.meta.id) else onMore(v.meta.id) },
-            trailing = { if (picked == null) MoreButton { onMore(v.meta.id) } },
+            trailing = { if (picked == null) MoreButton(savingId = v.meta.id) { onMore(v.meta.id) } },
             picked = picked?.let { v.meta.id in it },
+            savingOnTrailing = picked == null,
         )
     }
 }
@@ -655,6 +678,13 @@ fun PlaylistThumb(p: Playlist, videos: List<SavedVideo>, modifier: Modifier = Mo
 
 internal fun Modifier.androidxAspect(): Modifier = this.aspectRatio(16 / 9f)
 
+/** Share of [ids] whose audio is on the phone, counting part of each one saving; null when none is saving. */
+private fun playlistSaving(ids: List<String>, saving: Map<String, Float>, saved: Set<String>): Float? {
+    if (ids.isEmpty() || ids.none { it in saving }) return null
+    val have = ids.sumOf { id -> saving[id]?.coerceIn(0f, 1f)?.toDouble() ?: if (id in saved) 1.0 else 0.0 }
+    return Math.round(have / ids.size * 100) / 100f
+}
+
 @Composable
 private fun PlaylistHeader(p: Playlist, onBack: () -> Unit, onOptions: () -> Unit) {
     val app = LocalApp.current
@@ -662,8 +692,11 @@ private fun PlaylistHeader(p: Playlist, onBack: () -> Unit, onOptions: () -> Uni
     val videos by app.library.videos.collectAsState()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val nav = LocalNav.current
-    // Only whether any of these is saving, so the header does not redraw at every percent.
-    val busy by remember(p.videoIds) { app.audio.progress.map { m -> p.videoIds.any { it in m } }.distinctUntilChanged() }.collectAsState(false)
+    // How much of this playlist's audio is on the phone while any of it saves, in steps of 1%, so the header
+    // does not redraw at every byte. Null when none of it is saving.
+    val saved by remember(p.videoIds) {
+        kotlinx.coroutines.flow.combine(app.audio.progress, app.audio.saved) { m, on -> playlistSaving(p.videoIds, m, on) }.distinctUntilChanged()
+    }.collectAsState(playlistSaving(p.videoIds, app.audio.progress.value, app.audio.saved.value))
     val all by app.playlists.all.collectAsState()
     val where = PlaylistTree.where(all, p.id)
     SheetHeader(
@@ -700,11 +733,12 @@ private fun PlaylistHeader(p: Playlist, onBack: () -> Unit, onOptions: () -> Uni
             }, shapes = ButtonDefaults.shapes()) {
                 Icon(Icons.Rounded.QueueMusic, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(QueueWords.add)
             }
-            FilledTonalButton(onClick = {
+            // Saving fills the button itself; it cannot be tapped again until it is done.
+            FillButton(onClick = {
                 app.audio.saveAll(p.videoIds.mapNotNull { id -> app.library.get(id)?.let { id to it.meta.title } })
-            }, shapes = ButtonDefaults.shapes()) {
+            }, working = saved != null, progress = saved, workingSaid = "Saving audio") {
                 Icon(Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                Text(if (busy) "Saving…" else "Save audio")
+                Text(if (saved != null) "Saving audio" else "Save audio")
             }
         }
     }
@@ -760,7 +794,11 @@ fun LazyListScope.queueTab(
 }
 
 @Composable
-fun QueueRow(v: SavedVideo, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}, picked: Boolean? = null) {
+fun QueueRow(
+    v: SavedVideo, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}, picked: Boolean? = null,
+    /** True when [trailing] is a [MoreButton] with a saving ring, so the row does not say "Saving" as well. */
+    savingOnTrailing: Boolean = false,
+) {
     val app = LocalApp.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
@@ -776,7 +814,7 @@ fun QueueRow(v: SavedVideo, onClick: () -> Unit, onLongClick: (() -> Unit)? = nu
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             Text(v.meta.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OfflineBadge(v.meta.id)
+            OfflineBadge(v.meta.id, showSaving = !savingOnTrailing)
         }
         when (picked) {
             true -> Icon(Icons.Rounded.CheckCircle, "Picked", Modifier.padding(12.dp), tint = MaterialTheme.colorScheme.primary)
@@ -800,9 +838,12 @@ fun DoneBadge() {
     }
 }
 
-/** A small, plain line that says where a video's audio stands: on the phone, saving, or failed. */
+/**
+ * A small, plain line that says where a video's audio stands: on the phone, saving, or failed.
+ * [showSaving] false leaves saving out, for a row whose ⋮ shows it as a ring ([MoreButton] with savingId).
+ */
 @Composable
-fun OfflineBadge(id: String) {
+fun OfflineBadge(id: String, showSaving: Boolean = true) {
     val app = LocalApp.current
     // Each badge reads only its own video, so one download does not redraw every row.
     val isSaved by remember(id) { app.audio.saved.map { id in it }.distinctUntilChanged() }.collectAsState(id in app.audio.saved.value)
@@ -810,6 +851,7 @@ fun OfflineBadge(id: String) {
     val isFailed by remember(id) { app.audio.failed.map { id in it }.distinctUntilChanged() }.collectAsState(id in app.audio.failed.value)
     val scheme = MaterialTheme.colorScheme
     val (icon, text, color) = when {
+        busy != null && !showSaving -> return
         busy != null -> Triple(Icons.Rounded.Download, if (busy!! < 0f) "Saving…" else "Saving ${(busy!! * 100).toInt()}%", scheme.primary)
         // On the phone is a fact, not news: quiet grey. Only saving and a failure get colour.
         isSaved -> Triple(Icons.Rounded.DownloadDone, "Offline", scheme.onSurfaceVariant)
