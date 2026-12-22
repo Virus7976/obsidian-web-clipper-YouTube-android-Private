@@ -17,3 +17,4 @@
 - In a playlist, a video whose audio is saving shows a ring round its ⋮ instead of "Saving 45%" in the row.
 - The playlist Save audio button fills up as the audio saves, and cannot be tapped twice.
 - After deleting a quote, Undo shows in the same notice as every other Undo.
+- Library rows: audio saving shows as a ring round ⋮, not "Saving 45%" text.
