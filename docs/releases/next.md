@@ -21,3 +21,6 @@
 - The running-timer peek and the ⋮ button now read as one smooth capsule, with no faint line where they meet.
 - In the queue, a video whose audio is saving shows a ring round its Remove button instead of "Saving 45%".
 - The video playing now shows its audio saving as a small ring on the corner of its picture instead of "Saving 45%".
+- The Add sheet grows out of the Add button and shrinks back into it when it closes.
+- The update sheet grows out of the Settings button, where the update dot is.
+- A long job you started elsewhere, like linking past items, now shows as a ring on the Settings button on Home. An update download still wins the ring.
