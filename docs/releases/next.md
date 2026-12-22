@@ -28,3 +28,4 @@
 - "Back to 0:42" after a far jump is the same badge on the play button, with a replay arrow.
 - In text only (full screen) the badge sits on the leave full screen button. In movie live words, Back to now is a badge on Sync the words.
 - Holding a swipe on the tab bar now shows the app it goes to on the bar itself, not in a black pill above it.
+- While picking videos in the library, a video that is saving shows a small ring on its picture, not "Saving 45%".
