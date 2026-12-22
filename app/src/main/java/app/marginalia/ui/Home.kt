@@ -164,6 +164,8 @@ fun HomeScreen(
     val savedAudio by app.audio.saved.collectAsState()
 
     var addOpen by remember { mutableStateOf(false) }
+    /** The Add button, so the add sheet grows out of it. */
+    val addOrigin = rememberSheetOrigin()
     var searchOpen by remember { mutableStateOf(false) }
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var actionsMeta by remember { mutableStateOf<VideoMeta?>(null) }
@@ -343,11 +345,20 @@ fun HomeScreen(
                     )
                     // Small round buttons, like Apple's. Search sits by the tabs when there are tabs.
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(end = 12.dp)) {
-                        RoundButton(Icons.Rounded.Add, "Add a video") { addInitial = null; addOpen = true }
+                        Box(Modifier.sheetOrigin(addOrigin)) { RoundButton(Icons.Rounded.Add, "Add a video") { addInitial = null; addOpen = true } }
                         if (visibleTabs.size <= 1) RoundButton(Icons.Rounded.Search, "Search everything") { searchOpen = true }
-                        // A ring while an update downloads, a dot when one is out or ready to install.
+                        // A ring while an update downloads, a dot when one is out or ready to install. Otherwise a ring
+                        // while a long job runs, like linking past items: the update ring wins. The update sheet grows out of it.
                         val mark = rememberUpdateMark()
-                        RoundButton(Icons.Rounded.Settings, "Settings", progress = mark.progress, ring = mark.ring, badge = mark.badge, onClick = onSettings)
+                        val jobsMark = rememberJobsMark()
+                        val jobRing = !mark.ring && jobsMark.ring
+                        Box(Modifier.sheetOrigin(UpdateSheetOrigin)) {
+                            RoundButton(
+                                Icons.Rounded.Settings, if (jobRing) "Settings. ${jobsMark.said}" else "Settings",
+                                progress = if (jobRing) jobsMark.progress else mark.progress, ring = mark.ring || jobsMark.ring,
+                                badge = mark.badge, onClick = onSettings,
+                            )
+                        }
                     }
                 }
             }
@@ -577,11 +588,13 @@ fun HomeScreen(
             },
         )
 
-        if (addOpen) AddSheet(
-            initial = addInitial,
-            onDismiss = { addOpen = false; addInitial = null },
-            onPlaylist = { openPlaylist = it; tabRequest = "library" },
-        )
+        if (addOpen) androidx.compose.runtime.CompositionLocalProvider(LocalSheetOrigin provides addOrigin) {
+            AddSheet(
+                initial = addInitial,
+                onDismiss = { addOpen = false; addInitial = null },
+                onPlaylist = { openPlaylist = it; tabRequest = "library" },
+            )
+        }
 
         actionsFor?.let { id ->
             VideoActionsSheet(
