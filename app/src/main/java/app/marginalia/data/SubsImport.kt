@@ -1,4 +1,5 @@
 package app.marginalia.data
+import app.obsi.core.data.Opml
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -87,7 +88,7 @@ object SubsImport {
         }
     }.getOrDefault(emptyList())
 
-    private fun fromOpml(t: String): List<Channel> = app.obsi.core.data.Opml.read(t).mapNotNull { e ->
+    private fun fromOpml(t: String): List<Channel> = Opml.read(t).mapNotNull { e ->
         channelId.find(e.url)?.value?.let { Channel(url(it), e.title) }
     }
 

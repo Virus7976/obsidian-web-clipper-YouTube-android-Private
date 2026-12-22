@@ -1,4 +1,5 @@
 package app.marginalia.ui
+import app.obsi.core.player.SponsorSkip
 import app.marginalia.data.SongWords
 import app.obsi.core.ui.HighlightNoteBar
 import app.obsi.core.ui.ColourGuideMenuItem
@@ -514,7 +515,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             LaunchedEffect(skippedPart) {
                 val s = skippedPart ?: return@LaunchedEffect
                 if (s.id != videoId || System.currentTimeMillis() - s.at > 5_000) { app.player.skipSeen(s); return@LaunchedEffect }
-                val r = snackbar.showSnackbar(app.obsi.core.player.SponsorSkip.notice(s.part.kind), actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+                val r = snackbar.showSnackbar(SponsorSkip.notice(s.part.kind), actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
                 if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.player.undoSkip(s) else app.player.skipSeen(s)
             }
             if (!immersive) ReaderHeader(

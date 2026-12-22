@@ -1,4 +1,5 @@
 package app.marginalia.data
+import app.obsi.core.link.Links
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,7 +19,7 @@ object MusicLink {
     /** What a music link became: a YouTube video, or words to search for. Both null: nothing found. */
     data class Found(val videoId: String? = null, val words: String? = null)
 
-    fun isMusicLink(text: String): Boolean = app.obsi.core.link.Links.firstLink(text)?.let(app.obsi.core.link.Links::isMusicLink) == true
+    fun isMusicLink(text: String): Boolean = Links.firstLink(text)?.let(Links::isMusicLink) == true
 
     fun odesliUrl(link: String): String =
         "https://api.song.link/v1-alpha.1/links?url=" + java.net.URLEncoder.encode(link, "UTF-8")

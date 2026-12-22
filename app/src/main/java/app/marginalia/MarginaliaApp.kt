@@ -1,4 +1,5 @@
 package app.marginalia
+import app.obsi.core.player.SponsorSkip
 
 import app.obsi.core.lock.withoutPrivate
 import app.obsi.core.widget.ContinueText
@@ -65,7 +66,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
      * saved for offline skips them with no network too.
      */
     val skipParts by lazy {
-        app.obsi.core.player.SponsorSkip.Lookup(java.io.File(filesDir, "skip-parts.json"), { url ->
+        SponsorSkip.Lookup(java.io.File(filesDir, "skip-parts.json"), { url ->
             youtube.http.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { r ->
                 when {
                     r.code == 404 -> null
