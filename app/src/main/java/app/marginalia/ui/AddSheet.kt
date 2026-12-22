@@ -1,4 +1,7 @@
 package app.marginalia.ui
+import app.marginalia.data.MusicLink
+import app.marginalia.data.SubsImport
+import app.marginalia.data.Channel
 
 import androidx.compose.material.icons.rounded.Movie
 import app.obsi.core.data.HttpWords
@@ -97,6 +100,28 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
     val focus = remember { FocusRequester() }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    /** The channels the last import added, for its line and Undo. */
+    var imported by remember { mutableStateOf<List<Channel>?>(null) }
+    var importNote by remember { mutableStateOf<String?>(null) }
+    // Your subscriptions from YouTube (Takeout), NewPipe or any OPML file.
+    val pickSubs = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        error = null
+        importNote = null
+        scope.launch {
+            val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { ctx.contentResolver.openInputStream(uri)?.use { SubsImport.read(it) } }.getOrNull()
+            }.orEmpty()
+            busy = false
+            if (found.isEmpty()) { error = "No channels in that file. Pick subscriptions.csv (or the zip) from Google Takeout, or a NewPipe or OPML export."; return@launch }
+            val added = app.subscriptions.addAll(found)
+            imported = added
+            importNote = if (added.isEmpty()) "You already follow all ${found.size} channels in that file."
+            else "Following ${added.size} more channel${if (added.size == 1) "" else "s"}. Their new videos are in Feed."
+            if (added.isNotEmpty()) app.feed.refresh(force = true)
+        }
+    }
 
     fun go(raw: String) {
         val text = raw.trim()
@@ -137,8 +162,23 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
                 }
             }
             ChannelSource.isChannelLink(text) -> { nav.openChannel(link ?: text); onDismiss() }
+            // A song from Spotify, Apple Music, SoundCloud and the like: the same song on YouTube.
+            link != null && Links.isMusicLink(link) -> {
+                busy = true
+                scope.launch {
+                    val found = MusicLink.find(app.youtube.http, link)
+                    busy = false
+                    val vid = found.videoId
+                    val words = found.words
+                    when {
+                        vid != null -> { nav.openVideo(vid); onDismiss() }
+                        words != null -> { input = words; go(words) }
+                        else -> error = "Could not find that song on YouTube. Type its name to search."
+                    }
+                }
+            }
             // A web page, a podcast or a file link: the Obsi app that reads it opens it, when it is on the phone.
-            link != null -> { if (Links.passOn(ctx, text)) onDismiss() else error = "That is not a YouTube link." }
+            link != null -> { if (Links.passOn(ctx, text)) onDismiss() else error = "That is not a YouTube link. Paste a YouTube link, a song link, or words to search." }
             else -> search()
         }
     }
@@ -180,6 +220,21 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
             // Movies are not on YouTube: a quiet way in, only while nothing is typed.
             if (input.isBlank() && !busy) GroupCard {
                 ListRow(androidx.compose.material.icons.Icons.Rounded.Movie, "Mark quotes in a movie") { onDismiss(); nav.startMovie() }
+                ListRow(androidx.compose.material.icons.Icons.Rounded.Subscriptions, "Import subscriptions", subtitle = "From YouTube, NewPipe or an OPML file") {
+                    pickSubs.launch(arrayOf("*/*"))
+                }
+            }
+            importNote?.let { note ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(note, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    val added = imported.orEmpty()
+                    if (added.isNotEmpty()) androidx.compose.material3.TextButton(onClick = {
+                        app.subscriptions.removeAll(added.mapTo(HashSet()) { it.url })
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) { added.forEach { app.feed.forget(it.url) } }
+                        imported = null
+                        importNote = null
+                    }) { Text("Undo") }
+                }
             }
             if (busy) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LoadingIndicator() }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }

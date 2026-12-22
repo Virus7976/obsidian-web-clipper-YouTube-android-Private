@@ -59,6 +59,22 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
     lateinit var feed: app.marginalia.data.FeedStore
         private set
     lateinit var audio: AudioCache
+
+    /**
+     * Skip sponsors: the parts of each video that viewers marked (SponsorBlock), kept on the phone so a video
+     * saved for offline skips them with no network too.
+     */
+    val skipParts by lazy {
+        app.obsi.core.player.SponsorSkip.Lookup(java.io.File(filesDir, "skip-parts.json"), { url ->
+            youtube.http.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { r ->
+                when {
+                    r.code == 404 -> null
+                    r.isSuccessful -> r.body?.string()
+                    else -> throw java.io.IOException("SponsorBlock said ${r.code}")
+                }
+            }
+        })
+    }
         private set
     lateinit var reviews: app.marginalia.data.Reviews
         private set
@@ -261,10 +277,18 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         // A video saved for offline gets its words too, so it reads offline as well as it plays.
         appScope.launch {
             var before = audio.saved.value
-            audio.saved.collect { now -> (now - before).takeIf { it.isNotEmpty() }?.let { fetchAllLater(it.toList()) }; before = now }
+            audio.saved.collect { now ->
+                (now - before).takeIf { it.isNotEmpty() }?.let { added ->
+                    fetchAllLater(added.toList())
+                    // Its sponsor parts too, so it skips them offline.
+                    if (settings.value.skipSponsors) launch(kotlinx.coroutines.Dispatchers.IO) { added.forEach { runCatching { skipParts.get(it) } } }
+                }
+                before = now
+            }
         }
         player = PlayerHost(this, app.marginalia.player.YouTubeSource(this, finder, { audio }, { settings.value }), { settings.value })
         player.artworkFor = { id -> "https://i.ytimg.com/vi/$id/hqdefault.jpg" }
+        player.skipLookup = { id -> skipParts.get(id) }
         // A private video says "Private" on the notification and the Now playing widget, and skips the lock screen player.
         player.isPrivate = { id -> app.obsi.core.lock.PrivateMarks.isPrivate("video", id) }
         // Songs start as sound only: the picture costs about five times the battery. Tap Watch to see it.

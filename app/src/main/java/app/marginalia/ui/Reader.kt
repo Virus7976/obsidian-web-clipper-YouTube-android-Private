@@ -509,6 +509,14 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             Spacer(Modifier.height(if (immersive) 28.dp else if (watchFull) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()))
             val noPicture by remember { derivedStateOf { ps.value.noPicture } }
             LaunchedEffect(noPicture) { if (noPicture) snackbar.showSnackbar("This video has sound only.") }
+            // Skip sponsors jumped over a part: say so, with Undo to play it.
+            val skippedPart by app.player.skipped.collectAsState()
+            LaunchedEffect(skippedPart) {
+                val s = skippedPart ?: return@LaunchedEffect
+                if (s.id != videoId || System.currentTimeMillis() - s.at > 5_000) { app.player.skipSeen(s); return@LaunchedEffect }
+                val r = snackbar.showSnackbar(app.obsi.core.player.SponsorSkip.notice(s.part.kind), actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.player.undoSkip(s) else app.player.skipSeen(s)
+            }
             if (!immersive) ReaderHeader(
                 title = video.meta.title, author = video.meta.author, thumb = video.meta.thumb, ps = ps, host = app.player,
                 collapsed = collapsed, onExpand = { collapsed = false }, onBack = { if (watchFull) watchFull = false else onBack() },

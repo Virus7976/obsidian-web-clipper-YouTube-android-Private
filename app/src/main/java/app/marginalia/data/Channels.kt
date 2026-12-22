@@ -90,6 +90,37 @@ class Subscriptions(context: Context) : JsonFileStore<List<Channel>>(File(contex
         _state.update { list -> list.filterNot { it.url == url } }
         persist(_state.value)
     }
+
+    /** Follows every channel of an imported list that is not followed yet. Gives back the ones added. */
+    fun addAll(list: List<Channel>): List<Channel> {
+        val now = System.currentTimeMillis()
+        val fresh = SubsImport.newOnes(list, _state.value).map { it.copy(subscribedAt = now) }
+        if (fresh.isEmpty()) return fresh
+        _state.update { it + fresh }
+        persist(_state.value)
+        return fresh
+    }
+
+    /** Stops following [urls] at once, for Undo after an import. */
+    fun removeAll(urls: Set<String>) {
+        _state.update { list -> list.filterNot { it.url in urls } }
+        persist(_state.value)
+    }
+
+    /**
+     * Fills in a missing name or picture from what a check of the channel found. An imported channel can come
+     * with no name, and never comes with a picture. [found] lines up with [asked]; null is a channel that failed.
+     */
+    fun fillIn(asked: List<Channel>, found: List<Channel?>) {
+        val better = asked.indices.mapNotNull { i ->
+            val a = asked[i]
+            val f = found.getOrNull(i) ?: return@mapNotNull null
+            if ((a.name.isBlank() && f.name.isNotBlank()) || (a.avatar.isBlank() && f.avatar.isNotBlank())) a.url to f else null
+        }.toMap()
+        if (better.isEmpty()) return
+        _state.update { list -> list.map { c -> better[c.url]?.let { f -> c.copy(name = c.name.ifBlank { f.name }, avatar = c.avatar.ifBlank { f.avatar }) } ?: c } }
+        persist(_state.value)
+    }
 }
 
 /** The newest videos from every channel you follow, newest first. Kept on disk so it opens at once. */
@@ -141,11 +172,13 @@ class FeedStore(context: Context, private val subs: Subscriptions, private val y
         checkedFor = channels.map { it.url }.toSet()
         scope.launch {
             val gate = Semaphore(4)
-            val fetched = withContext(Dispatchers.IO) {
+            val got = withContext(Dispatchers.IO) {
                 channels.map { c ->
-                    async { gate.withPermit { runCatching { ChannelSource.latest(yt, c, 12) }.getOrNull() } }
+                    async { gate.withPermit { runCatching { ChannelSource.latestWithChannel(yt, c, 12) }.getOrNull() } }
                 }.awaitAll()
             }
+            val fetched = got.map { it?.second }
+            subs.fillIn(channels, got.map { it?.first })
             _state.value = afterRefresh(_state.value, channels, fetched, System.currentTimeMillis())
             persist(_state.value)
             _failed.value = fetched.all { it == null }
@@ -339,9 +372,13 @@ object ChannelSource {
     }
 
     /** The newest [count] videos of a channel, for the feed. */
-    suspend fun latest(yt: YouTube, channel: Channel, count: Int): List<ChannelVideo> {
+    suspend fun latest(yt: YouTube, channel: Channel, count: Int): List<ChannelVideo> = latestWithChannel(yt, channel, count).second
+
+    /** [latest], with the channel as YouTube names it now (its name and picture). */
+    suspend fun latestWithChannel(yt: YouTube, channel: Channel, count: Int): Pair<Channel, List<ChannelVideo>> {
         val o = open(yt, channel.url)
-        return o.videos.take(count).map { it.copy(channelUrl = channel.url, channelName = channel.name) }
+        val name = channel.name.ifBlank { o.channel.name }
+        return o.channel to o.videos.take(count).map { it.copy(channelUrl = channel.url, channelName = name) }
     }
 
     /** The channel a video belongs to. */

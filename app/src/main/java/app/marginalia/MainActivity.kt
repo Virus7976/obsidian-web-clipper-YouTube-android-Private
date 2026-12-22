@@ -112,7 +112,12 @@ class MainActivity : ComponentActivity() {
         }
         // A playlist or a channel shared from YouTube.
         val url = ChannelSource.firstUrl(text) ?: text
-        return if (PlaylistImport.listId(text) != null || ChannelSource.isChannelLink(text)) url else null
+        if (PlaylistImport.listId(text) != null || ChannelSource.isChannelLink(text)) return url
+        // Anything else shared from any app goes to the Add sheet: a song link from a music app is found on
+        // YouTube, words (a song or talk name) are searched for, and any other link gets a plain message there
+        // instead of nothing happening.
+        if (intent.action == Intent.ACTION_SEND) return (if (Links.firstLink(text) != null) url else text).trim().take(500).ifBlank { null }
+        return null
     }
 
     /** A note link: the video at its second, or the film's page in Movies. */

@@ -88,8 +88,8 @@ fun LazyListScope.feedTab(
         item("feed-empty") {
             EmptyState(
                 Icons.Rounded.Subscriptions, "Follow a channel",
-                "Its newest videos show up here. Search for a channel, or hold a video and tap Go to the channel.",
-                action = "Find a channel", onAction = onFind,
+                "Its newest videos show up here. Search for a channel, hold a video and tap Go to the channel, or import your subscriptions from YouTube or NewPipe.",
+                action = "Find or import", onAction = onFind,
             )
         }
         return
