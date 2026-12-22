@@ -40,6 +40,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- A video or audio file shared here goes on to ObsiLearn, which plays files. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+            <!-- Videos, playlists and channels tapped anywhere on the phone. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -49,9 +57,16 @@
                 <data android:host="m.youtube.com" />
                 <data android:host="youtube.com" />
                 <data android:host="music.youtube.com" />
+                <data android:host="www.youtube-nocookie.com" />
                 <data android:pathPrefix="/watch" />
                 <data android:pathPrefix="/shorts" />
                 <data android:pathPrefix="/live" />
+                <data android:pathPrefix="/embed" />
+                <data android:pathPrefix="/playlist" />
+                <data android:pathPrefix="/@" />
+                <data android:pathPrefix="/channel/" />
+                <data android:pathPrefix="/c/" />
+                <data android:pathPrefix="/user/" />
             </intent-filter>
             <!-- Links in your notes: obsitube://watch?v=<id>&t=<second> and obsitube://movie/<id>?t=<second> -->
             <intent-filter>

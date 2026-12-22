@@ -85,6 +85,16 @@ class MainActivity : ComponentActivity() {
     /** A link shared from the YouTube app, or tapped anywhere on the phone. */
     private fun linkFrom(intent: Intent?): String? {
         intent ?: return null
+        // A video or audio file shared here: ObsiLearn plays files, so it goes there.
+        if (intent.action == Intent.ACTION_SEND && intent.getStringExtra(Intent.EXTRA_TEXT).isNullOrBlank()) {
+            @Suppress("DEPRECATION")
+            val stream = (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri) ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            if (stream != null) {
+                if (Links.routeFile(this, intent, stream, Links.fileType(this, intent, stream), Links.fileName(this, stream))) routedAway = true
+                else android.widget.Toast.makeText(this, "ObsiTube plays YouTube. ObsiLearn plays video and audio files. Get ObsiLearn to open this.", android.widget.Toast.LENGTH_LONG).show()
+                return null
+            }
+        }
         val text = when (intent.action) {
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
             Intent.ACTION_VIEW -> intent.dataString

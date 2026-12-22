@@ -137,7 +137,8 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
                 }
             }
             ChannelSource.isChannelLink(text) -> { nav.openChannel(link ?: text); onDismiss() }
-            link != null -> error = "That is not a YouTube link."
+            // A web page, a podcast or a file link: the Obsi app that reads it opens it, when it is on the phone.
+            link != null -> { if (Links.passOn(ctx, text)) onDismiss() else error = "That is not a YouTube link." }
             else -> search()
         }
     }
