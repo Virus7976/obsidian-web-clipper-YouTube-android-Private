@@ -29,3 +29,7 @@
 - In text only (full screen) the badge sits on the leave full screen button. In movie live words, Back to now is a badge on Sync the words.
 - Holding a swipe on the tab bar now shows the app it goes to on the bar itself, not in a black pill above it.
 - While picking videos in the library, a video that is saving shows a small ring on its picture, not "Saving 45%".
+- Playlist, channel (@name, /channel, /c, /user) and embedded video links now open in ObsiTube when you tap them anywhere.
+- Share a video or audio file to ObsiTube and it opens in ObsiLearn, which plays files.
+- Paste a web page, podcast or file link into Add and it opens in ObsiRead or ObsiLearn, instead of "That is not a YouTube link".
+- A shared podcast link opens in ObsiLearn and follows the show.
