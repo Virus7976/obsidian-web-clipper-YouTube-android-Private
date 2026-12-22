@@ -885,9 +885,10 @@ private fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onClick: () -> Uni
                 "Clipped".takeIf { v.clippedAt > 0 },
             )
             if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OfflineBadge(v.meta.id)
+            // Saving shows as a ring on ⋮; the badge keeps Offline and Save failed.
+            OfflineBadge(v.meta.id, showSaving = false)
         }
-        MoreButton { onMore(v.meta.id) }
+        MoreButton(savingId = v.meta.id) { onMore(v.meta.id) }
     }
 }
 
