@@ -34,3 +34,13 @@
 - Paste a web page, podcast or file link into Add and it opens in ObsiRead or ObsiLearn, instead of "That is not a YouTube link".
 - A shared podcast link opens in ObsiLearn and follows the show.
 - Speed and sleep timer sheet: new switch "Skip quiet parts". It jumps over pauses, stays on until you turn it off, and is kept on this phone.
+- Skip sponsors: paid ads, self-promos and subscribe reminders that viewers marked (SponsorBlock) are jumped over. A short notice says "Skipped a sponsor" with Undo to play it. In music videos the talk before the song is skipped too.
+- The parts that get skipped show as a short yellow line on the seek bar. Drag over one and the card names it.
+- A video saved for offline keeps its sponsor parts, so it skips them with no network too.
+- Settings › Playback and captions › Skip sponsors turns it off. Searching "sponsor" or "ads" finds it.
+- Import subscriptions: Add › Import subscriptions follows every channel from YouTube (subscriptions.csv or the whole Takeout zip), NewPipe, LibreTube, FreeTube or any OPML file. Undo is right there. Their new videos fill the feed.
+- Channels that came in with no name or picture get them on the next feed check.
+- An empty feed now says you can import your subscriptions, and its button reads "Find or import".
+- Share a song from Spotify, Apple Music, SoundCloud, Deezer, Tidal, Shazam or Bandcamp to ObsiTube: it finds the same song on YouTube and plays it with its words. Pasting the song link in Add works too.
+- Share plain words from any app (a song or talk name): the Add sheet searches YouTube for them. Before, nothing happened.
+- Share any other link that ObsiTube cannot use: the Add sheet says so plainly, instead of nothing happening.
