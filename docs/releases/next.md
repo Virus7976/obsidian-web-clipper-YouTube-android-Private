@@ -47,3 +47,4 @@
 - Movies: tap a saved quote to move its ends with the handles, like a video highlight. The keyboard no longer pops up over the words.
 - Movies and videos: changing a highlight's ends keeps its underline style.
 - A video YouTube will not play now says why (for example, its bot check) instead of "Check your connection".
+- Movies: hold a saved quote and tap Memorize. Picked quotes come up in Review with your video highlights. The quote bar in live words has the Memorize button too.
