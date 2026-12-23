@@ -162,6 +162,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         app.obsi.core.ObsiStart.onCreate(this)
         // A .obsi file of a video opens here: the video, its highlights, at the same place.
         ObsiImport.register(this)
+        // NFC tags: ObsiTube's own actions (its screens, a YouTube link, the queue).
+        TubeNfc.register(this)
         // Notes list the words saved from each video, under its highlights.
         app.marginalia.obsidian.NoteBuilder.vocab = { app.obsi.core.data.Vocabulary.get(this).everything() }
         app.obsi.core.share.SharedHighlights.source = ::sharedHighlights
@@ -198,7 +200,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         likes.flushSoon(5_000)
         appScope.launch { kotlinx.coroutines.delay(8_000); likes.pull() }
         appScope.launch { account.signIns.collect { n -> if (n > 0) likes.afterSignIn() } }
-        appScope.launch { account.switched.collect { likes.onAccountSwitched(); likes.afterSignIn() } }
+        appScope.launch { account.switched.collect { key -> likes.onAccountSwitched(key) } }
         subscriptions = app.marginalia.data.Subscriptions(this)
         // The same library on every device, through files in the vault.
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("playlists", app.obsi.core.data.Playlist.serializer(), { it.id }, { playlists.all.value }, { playlists.replaceAll(it) }, playlists.all))

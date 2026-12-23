@@ -75,9 +75,9 @@ object PlayerTricks {
         }
         saveScope = app.appScope
         val f = File(app.filesDir, FILE).also { file = it }
-        app.appScope.launch(Dispatchers.IO) {
-            runCatching { if (f.exists()) _book.value = json.decodeFromString(IntroBook.serializer(), f.readText()) }
-        }
+        // Read here, before anything can change it: a read that landed after a change would throw that change away
+        // (and the next write would keep the old book). The file is a few hundred bytes.
+        runCatching { if (f.exists()) _book.value = json.decodeFromString(IntroBook.serializer(), f.readText()) }
         watch(app)
     }
 

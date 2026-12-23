@@ -3,14 +3,18 @@ package app.marginalia.data
 import app.obsi.core.youtube.Rating
 import app.obsi.core.youtube.YouTubeAccount
 import app.obsi.core.youtube.YouTubeAuth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -19,6 +23,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
+import java.util.Collections
+import java.util.WeakHashMap
 
 /**
  * One rating kept on the phone. [rating] is YouTube's word: LIKE, DISLIKE, or INDIFFERENT for a like taken back
@@ -39,6 +45,8 @@ data class LikedVideo(
     val fromYouTube: Boolean = false,
     /** Rated in this app (not only read from the account's list). These stay when another account signs in. */
     val here: Boolean = false,
+    /** The account a queued rating was made for: it goes only to that account (blank: kept from before this was known). */
+    val account: String = "",
 ) {
     val liked: Boolean get() = rating == Rating.LIKE.word
     val meta: VideoMeta get() = VideoMeta(id = id, title = title, author = author, channel = author, durationSec = durationSec)
@@ -49,6 +57,8 @@ data class LikesFile(
     val items: List<LikedVideo> = emptyList(),
     /** When the account's Liked list was last read in full. */
     val pulledAt: Long = 0L,
+    /** The account this list belongs to (YouTube's key for it). Blank until it is first known. */
+    val accountKey: String = "",
 )
 
 /** The rules of the Liked list, as plain functions on a list, so they are tested on the JVM. */
@@ -153,6 +163,26 @@ object LikedList {
     /** Ratings to send by themselves. */
     fun queued(items: List<LikedVideo>): List<LikedVideo> = items.filter { !it.sent && it.queued }
 
+    /** The queued ratings that may go to the account [key] now: made for it (or before accounts were told apart). */
+    fun sendable(items: List<LikedVideo>, key: String): List<LikedVideo> =
+        queued(items).filter { it.account.isBlank() || key.isBlank() || it.account == key }
+
+    /** Marks [id]'s queued rating as made for account [key]. */
+    fun stamp(items: List<LikedVideo>, id: String, key: String): List<LikedVideo> =
+        items.map { if (it.id == id && it.queued && !it.sent) it.copy(account = key) else it }
+
+    /**
+     * YouTube refused the rating [rating] on [id]. When it is still what the row says, the row goes back to [was]
+     * (what it was before the taps YouTube had not confirmed; null: no row), only that row. A row rated again since is
+     * left: the newer rating goes next.
+     */
+    fun rollback(items: List<LikedVideo>, id: String, rating: Rating, was: LikedVideo?): List<LikedVideo> {
+        val row = items.firstOrNull { it.id == id }
+        if (row != null && row.rating != rating.word) return items
+        val rest = items.filter { it.id != id }
+        return if (was == null) rest else rest + was
+    }
+
     /** Ratings made while signed out, waiting for the offer after sign-in. */
     fun waiting(items: List<LikedVideo>): List<LikedVideo> = items.filter { !it.sent && !it.queued && it.rating != Rating.NONE.word }
 
@@ -164,7 +194,7 @@ object LikedList {
     /** Another account signed in: what came from the old account's list goes, and what was sent for it waits for the offer. */
     fun forOtherAccount(items: List<LikedVideo>): List<LikedVideo> =
         items.filter { it.here && it.rating != Rating.NONE.word }
-            .map { it.copy(sent = false, queued = false, fromYouTube = false) }
+            .map { it.copy(sent = false, queued = false, fromYouTube = false, account = "") }
 
     /** How long to wait before sending again after [fails] failures in a row: 30 s, doubling, at most 30 min. */
     fun backoffMs(fails: Int): Long = (30_000L shl (fails - 1).coerceIn(0, 6)).coerceAtMost(30L * 60 * 1000)
@@ -174,9 +204,10 @@ object LikedList {
  * Likes and dislikes, like YouTube's own app: they go to the signed-in account, and every liked video is in the
  * Liked list (Home › More › Liked), newest first, joined with the account's own Liked list on YouTube.
  *
- * Every change shows at once. If YouTube cannot be reached it is kept and sent later by itself; if YouTube refuses
- * it, it goes back and [notices] says so. Signed out, a like is kept here, and after the next sign-in the app
- * offers once to send those to YouTube.
+ * Every change shows at once. A tap only changes the row and queues it; one sender, one rating at a time, sends the
+ * newest rating of each video, so Like then Unlike in quick taps always ends as the last tap says. If YouTube cannot
+ * be reached it is kept and sent later by itself; if YouTube refuses it, that video goes back and [notices] says so.
+ * Signed out, a like is kept here, and after the next sign-in the app offers once to send those to YouTube.
  */
 class Likes(
     private val file: File,
@@ -194,7 +225,7 @@ class Likes(
     /** Notices for whatever screen is on top. Several screens listen; [AccountNotices] takes each one once. */
     val notices = MutableSharedFlow<Notice>(extraBufferCapacity = 4)
 
-    private val taken = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Notice, Boolean>())
+    private val taken = Collections.newSetFromMap(WeakHashMap<Notice, Boolean>())
 
     /** True for the first screen that takes [n], so a notice shows once even with two screens on the way in and out. */
     fun take(n: Notice): Boolean = synchronized(taken) { taken.add(n) }
@@ -202,9 +233,23 @@ class Likes(
     /** True while the account's Liked list is being read. */
     val pulling = MutableStateFlow(false)
 
-    private var flushJob: Job? = null
+    /** The send run waiting (or running), and when it was due. */
+    private var timer: Job? = null
+    private var timerAt = Long.MAX_VALUE
     private var fails = 0
     private var toldSignedOut = false
+
+    /** Per video, the row as YouTube last had it, before taps it has not confirmed (null: no row). For a refusal. */
+    private val before = HashMap<String, LikedVideo?>()
+
+    /** Videos whose removal waits for the Undo notice to go, with when it may go. */
+    private val held = HashMap<String, Long>()
+
+    /** The video being sent right now: a tap on it meanwhile must be sent after, never dropped. */
+    @Volatile private var inFlight: String? = null
+
+    /** True between a sign-in and knowing whose account it is: nothing is sent to an account not yet known. */
+    @Volatile private var settling = false
 
     fun rating(id: String): Rating = LikedList.ratingOf(_state.value.items, id)
 
@@ -215,17 +260,37 @@ class Likes(
 
     private fun load(): LikesFile = runCatching { json.decodeFromString(LikesFile.serializer(), file.readText()) }.getOrDefault(LikesFile())
 
+    /** The newest list not yet written, or null. */
+    private var pendingWrite: LikesFile? = null
+    private val writeLock = Mutex()
+
+    /** Shows [f] at once; the file is written off the main thread, the newest list only. */
     private fun save(f: LikesFile) {
         _state.value = f
-        // Written whole to a side file, then swapped in, so a crash mid-write never loses the list.
-        runCatching {
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(json.encodeToString(LikesFile.serializer(), f))
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        synchronized(this) { pendingWrite = f }
+        scope.launch(Dispatchers.IO) {
+            writeLock.withLock {
+                val next = synchronized(this@Likes) { pendingWrite.also { pendingWrite = null } } ?: return@withLock
+                // Written whole to a side file, then swapped in, so a crash mid-write never loses the list.
+                runCatching {
+                    val tmp = File(file.parentFile, file.name + ".tmp")
+                    tmp.writeText(json.encodeToString(LikesFile.serializer(), next))
+                    if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+                }
+            }
         }
     }
 
     private fun edit(block: (List<LikedVideo>) -> List<LikedVideo>) = synchronized(this) { save(_state.value.copy(items = block(_state.value.items))) }
+
+    /** [items] with [id] counted as on YouTube while it is being sent, so a tap now queues a change instead of dropping it. */
+    private fun withFlight(items: List<LikedVideo>, id: String): List<LikedVideo> =
+        if (inFlight == id) items.map { if (it.id == id && !it.sent) it.copy(sent = true) else it } else items
+
+    /** Remembers [id]'s row as it is now, before a tap YouTube has not confirmed (only the first since it last did). */
+    private fun keepBefore(id: String) {
+        if (!before.containsKey(id)) before[id] = _state.value.items.firstOrNull { it.id == id }?.takeIf { it.sent || it.fromYouTube }
+    }
 
     /** Tap on Like: like it, or take the like back when it is liked already. */
     fun toggleLike(meta: VideoMeta) = rate(meta, if (rating(meta.id) == Rating.LIKE) Rating.NONE else Rating.LIKE)
@@ -233,9 +298,8 @@ class Likes(
     /** Tap on Dislike: dislike it, or take the dislike back. */
     fun toggleDislike(meta: VideoMeta) = rate(meta, if (rating(meta.id) == Rating.DISLIKE) Rating.NONE else Rating.DISLIKE)
 
-    /** Sets the rating now, and sends it to YouTube when signed in. */
+    /** Sets the rating now, and queues it for YouTube when signed in. */
     fun rate(meta: VideoMeta, rating: Rating) {
-        val before = _state.value.items
         val base = LikedVideo(meta.id, meta.title, meta.uploader, meta.durationSec)
         val now = System.currentTimeMillis()
         if (!account.signedIn) {
@@ -251,78 +315,122 @@ class Likes(
             }
             return
         }
-        edit { LikedList.rate(it, base, rating, now, sent = false, queued = true) }
-        scope.launch { send(meta.id, rating, rollback = before) }
+        val key = account.accountKey
+        synchronized(this) {
+            keepBefore(meta.id)
+            held.remove(meta.id)
+            edit { LikedList.stamp(LikedList.rate(withFlight(it, meta.id), base, rating, now, sent = false, queued = true), meta.id, key) }
+        }
+        flushSoon(0)
     }
 
     /** Swipe or Unlike: takes the like off, with Undo through [undoUnlike]. Null when it was not liked. */
     fun unlike(id: String): LikedVideo? {
         var was: LikedVideo? = null
-        edit { items -> LikedList.unlike(items, id, System.currentTimeMillis()).also { was = it.second }.first }
+        val key = account.accountKey
+        synchronized(this) {
+            val had = before.containsKey(id)
+            keepBefore(id)
+            edit { items -> LikedList.unlike(withFlight(items, id), id, System.currentTimeMillis()).also { was = it.second }.first.let { LikedList.stamp(it, id, key) } }
+            if (was == null && !had) before.remove(id)
+        }
         val w = was ?: return null
         // Sent after the Undo notice is gone, so an Undo never has to like it on YouTube again.
-        if (w.sent || w.fromYouTube) flushSoon(UNDO_WAIT_MS)
+        if (w.sent || w.fromYouTube) {
+            synchronized(this) { held[id] = System.currentTimeMillis() + UNDO_WAIT_MS }
+            flushSoon(UNDO_WAIT_MS)
+        }
         return w
     }
 
     fun undoUnlike(was: LikedVideo) {
         var again = false
-        edit { items -> LikedList.undo(items, was).also { again = it.second }.first }
+        val key = account.accountKey
+        synchronized(this) {
+            held.remove(was.id)
+            edit { items -> LikedList.undo(items, was).also { again = it.second }.first.let { LikedList.stamp(it, was.id, key) } }
+        }
         if (again) flushSoon(0)
     }
 
     /**
-     * Sends one rating. Network trouble or a busy YouTube: kept, and sent again later. The session ended: kept and
-     * sent after the next sign-in. YouTube refused it: put back as it was ([rollback]), with a notice.
+     * Sends what is queued, after [delayMs]. The sooner of two waits wins; a run already sending picks up new taps
+     * by itself, and one that already looked is followed by another.
      */
-    private suspend fun send(id: String, rating: Rating, rollback: List<LikedVideo>?) {
-        try {
-            account.post(rating.path, YouTubeAuth.likeBody(id))
-            edit { LikedList.markSent(it, id, rating) }
-            fails = 0
-            // Something waits from before: now is a good time.
-            // (Not over a run already waiting, like the one held back for an Undo.)
-            if (flushJob?.isActive != true && LikedList.queued(_state.value.items).isNotEmpty()) flushSoon(0)
-        } catch (e: YouTubeAccount.Refused) {
-            if (rollback != null) synchronized(this) { save(_state.value.copy(items = rollback)) }
-            else edit { LikedList.markSent(it, id, rating) }
-            notices.tryEmit(Notice(if (rating == Rating.NONE) "YouTube did not take that back. Try again." else "YouTube did not take that. Try again."))
-        } catch (e: YouTubeAccount.SignedOut) {
-            // Stays queued: it goes once you sign in again. The account shows its own notice.
-        } catch (e: IOException) {
-            fails++
-            if (flushJob?.isActive != true) flushSoon(LikedList.backoffMs(fails))
+    fun flushSoon(delayMs: Long = 0) {
+        if (!account.signedIn) return
+        val at = System.currentTimeMillis() + delayMs.coerceAtLeast(0)
+        synchronized(this) {
+            if (timer?.isActive == true && timerAt <= at) return
+            timer?.cancel()
+            timerAt = at
+            val job = scope.launch(start = CoroutineStart.LAZY) {
+                if (delayMs > 0) delay(delayMs)
+                // From here a new tap starts its own run after this one (this one may already have looked).
+                synchronized(this@Likes) { if (timer === coroutineContext.job) timerAt = Long.MAX_VALUE }
+                lock.withLock { withContext(NonCancellable) { sendQueued() } }
+            }
+            timer = job
+            job.start()
         }
     }
 
-    /** Sends everything queued, after [delayMs]. One run at a time. */
-    fun flushSoon(delayMs: Long = 0) {
-        if (!account.signedIn) return
-        flushJob?.cancel()
-        flushJob = scope.launch {
-            if (delayMs > 0) delay(delayMs)
-            lock.withLock {
-                for (v in LikedList.queued(_state.value.items)) {
-                    if (!account.signedIn) return@withLock
-                    val r = Rating.of(v.rating) ?: continue
-                    try {
-                        account.post(r.path, YouTubeAuth.likeBody(v.id))
-                        edit { LikedList.markSent(it, v.id, r) }
-                        fails = 0
-                    } catch (e: YouTubeAccount.Refused) {
+    /**
+     * Sends the queued ratings, one at a time, the newest of each video (the list is read again before each one).
+     * Network trouble or a busy YouTube: kept, and sent again later. The session ended: kept and sent after the next
+     * sign-in. YouTube refused a tap: that video goes back as it was, with a notice; refused from before: kept here.
+     */
+    private suspend fun sendQueued() {
+        var rounds = 0
+        while (rounds++ < MAX_SENDS) {
+            if (!account.signedIn || settling) return
+            val now = System.currentTimeMillis()
+            val key = account.accountKey
+            val v = synchronized(this) { LikedList.sendable(_state.value.items, key).firstOrNull { (held[it.id] ?: 0L) <= now } } ?: break
+            val r = Rating.of(v.rating)
+            if (r == null) { edit { items -> items.map { if (it.id == v.id) it.copy(queued = false) else it } }; continue }
+            inFlight = v.id
+            try {
+                account.post(r.path, YouTubeAuth.likeBody(v.id))
+                synchronized(this) {
+                    edit { LikedList.markSent(it, v.id, r) }
+                    val row = _state.value.items.firstOrNull { it.id == v.id }
+                    // What YouTube has now is what a refusal of the next tap goes back to.
+                    if (row == null || row.sent) before.remove(v.id)
+                    else before[v.id] = if (r == Rating.NONE) null else row.copy(rating = r.word, sent = true, queued = false)
+                }
+                fails = 0
+            } catch (e: YouTubeAccount.Refused) {
+                var said = false
+                synchronized(this) {
+                    if (before.containsKey(v.id)) {
+                        val was = before.remove(v.id)
+                        edit { LikedList.rollback(it, v.id, r, was) }
+                        said = true
+                    } else {
                         // A video taken down, say: YouTube will never take it. Kept here, not sent again.
                         edit { LikedList.markSent(it, v.id, r) }
-                    } catch (e: YouTubeAccount.SignedOut) {
-                        return@withLock
-                    } catch (e: IOException) {
-                        fails++
-                        flushJob = null
-                        scope.launch { delay(LikedList.backoffMs(fails)); flushSoon(0) }
-                        return@withLock
                     }
                 }
+                if (said) notices.tryEmit(Notice(if (r == Rating.NONE) "YouTube did not take that back. Try again." else "YouTube did not take that. Try again."))
+            } catch (e: YouTubeAccount.SignedOut) {
+                // Stays queued: it goes once you sign in again. The account shows its own notice.
+                return
+            } catch (e: IOException) {
+                fails++
+                flushSoon(LikedList.backoffMs(fails))
+                return
+            } finally {
+                inFlight = null
             }
         }
+        // A removal held for its Undo notice goes once that is over.
+        val now = System.currentTimeMillis()
+        val next = synchronized(this) {
+            held.entries.removeAll { it.value <= now }
+            held.values.minOrNull()
+        }
+        if (next != null) flushSoon((next - now).coerceAtLeast(1))
     }
 
     /**
@@ -340,7 +448,7 @@ class Likes(
      * True when it was read.
      */
     suspend fun pull(force: Boolean = false): Boolean {
-        if (!account.signedIn || pulling.value) return false
+        if (!account.signedIn || pulling.value || settling) return false
         if (!force && System.currentTimeMillis() - _state.value.pulledAt < PULL_EVERY_MS) return false
         pulling.value = true
         try {
@@ -363,32 +471,64 @@ class Likes(
             flushSoon(0)
             return true
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is CancellationException) throw e
             return false
         } finally {
             pulling.value = false
         }
     }
 
-    /** After a sign-in: send what waits, offer the likes made while signed out, and read the Liked list. */
+    /**
+     * After a sign-in: first learn whose account it is (a different one than before clears the old account's list),
+     * then send what waits for it, offer the likes made while signed out, and read the Liked list.
+     */
     fun afterSignIn() {
+        settling = true
+        scope.launch {
+            try {
+                val old = account.accountKey
+                try { account.refreshWho() } catch (e: Exception) { if (e is CancellationException) throw e }
+                val now = account.accountKey
+                syncAccount(now, switched = old.isNotBlank() && now.isNotBlank() && old != now)
+            } finally {
+                settling = false
+            }
+            flushSoon(0)
+            val n = waitingCount()
+            if (n > 0) notices.tryEmit(
+                Notice("Send ${if (n == 1) "1 like" else "$n likes"} saved here to YouTube?", "Send") { sendWaiting() },
+            )
+            pull(force = true)
+        }
+    }
+
+    /** The offer said yes: everything kept here while signed out goes to YouTube, for the account signed in now. */
+    fun sendWaiting() {
+        val key = account.accountKey
+        edit { items -> items.map { if (!it.sent && !it.queued && it.rating != Rating.NONE.word) it.copy(queued = true, account = key) else it } }
         flushSoon(0)
-        val n = waitingCount()
-        if (n > 0) notices.tryEmit(
-            Notice("Send ${if (n == 1) "1 like" else "$n likes"} saved here to YouTube?", "Send") { sendWaiting() },
-        )
+    }
+
+    /** A different account ([key]) signed in: the old account's list goes, the rest waits for the offer. */
+    fun onAccountSwitched(key: String = account.accountKey) {
+        syncAccount(key, switched = true)
+        flushSoon(0)
         scope.launch { pull(force = true) }
     }
 
-    /** The offer said yes: everything kept here while signed out goes to YouTube. */
-    fun sendWaiting() {
-        edit { items -> items.map { if (!it.sent && !it.queued && it.rating != Rating.NONE.word) it.copy(queued = true) else it } }
-        flushSoon(0)
-    }
-
-    /** A different account signed in: the old account's list goes, the rest waits for the offer. */
-    fun onAccountSwitched() {
-        synchronized(this) { save(LikesFile(items = LikedList.forOtherAccount(_state.value.items))) }
+    /**
+     * Makes the list belong to account [key]. Another account than the list's ([switched], or a different key kept
+     * in the file): the old account's list goes and what was sent for it waits for the offer. Safe to call twice.
+     */
+    private fun syncAccount(key: String, switched: Boolean) {
+        if (key.isBlank()) return
+        synchronized(this) {
+            val f = _state.value
+            if (f.accountKey == key) return
+            val other = (switched || f.accountKey.isNotBlank())
+            if (other) { before.clear(); held.clear() }
+            save(if (other) LikesFile(items = LikedList.forOtherAccount(f.items), accountKey = key) else f.copy(accountKey = key))
+        }
     }
 
     companion object {
@@ -397,5 +537,7 @@ class Likes(
         private const val UNDO_WAIT_MS = 3_500L
         /** At most this many pages of 100 are read: 5,000 likes. */
         private const val MAX_PAGES = 50
+        /** At most this many sends in one run, so a list that keeps changing can never keep it going for ever. */
+        private const val MAX_SENDS = 500
     }
 }

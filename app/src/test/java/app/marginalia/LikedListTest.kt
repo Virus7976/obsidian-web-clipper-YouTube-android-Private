@@ -144,4 +144,34 @@ class LikedListTest {
         assertEquals(60_000L, LikedList.backoffMs(2))
         assertEquals(30L * 60 * 1000, LikedList.backoffMs(20))
     }
+
+    @Test fun queuedRatingsGoOnlyToTheirOwnAccount() {
+        var l = LikedList.rate(emptyList(), v("a"), Rating.LIKE, now = 1, sent = false, queued = true)
+        l = LikedList.stamp(l, "a", "acct1")
+        l = LikedList.rate(l, v("b"), Rating.LIKE, now = 2, sent = false, queued = true) // from before keys were kept
+        assertEquals("acct1", l.first { it.id == "a" }.account)
+        assertEquals(listOf("a", "b"), LikedList.sendable(l, "acct1").map { it.id }.sorted())
+        assertEquals(listOf("b"), LikedList.sendable(l, "acct2").map { it.id })
+        // Another account: nothing it had queued is sent, and the key goes.
+        val other = LikedList.forOtherAccount(l)
+        assertTrue(LikedList.queued(other).isEmpty())
+        assertTrue(other.all { it.account.isEmpty() })
+    }
+
+    @Test fun aRefusalPutsBackOnlyThatVideo() {
+        val sentA = v("a").copy(rating = Rating.LIKE.word, sent = true)
+        var l = listOf(sentA, v("b").copy(rating = Rating.LIKE.word, sent = true))
+        // Take the like off a; meanwhile b is unliked too.
+        l = LikedList.rate(l, sentA, Rating.NONE, now = 5, sent = false, queued = true)
+        l = LikedList.rate(l, l.first { it.id == "b" }, Rating.NONE, now = 6, sent = false, queued = true)
+        val back = LikedList.rollback(l, "a", Rating.NONE, sentA)
+        assertEquals(Rating.LIKE, LikedList.ratingOf(back, "a"))
+        assertEquals("b is left as tapped", Rating.NONE.word, back.first { it.id == "b" }.rating)
+        // Rated again since the refused send: the newer rating stays.
+        val again = LikedList.rate(l, sentA, Rating.DISLIKE, now = 7, sent = false, queued = true)
+        assertEquals(again, LikedList.rollback(again, "a", Rating.NONE, sentA))
+        // Never on YouTube before: the row simply goes.
+        val fresh = LikedList.rate(emptyList(), v("c"), Rating.LIKE, now = 8, sent = false, queued = true)
+        assertTrue(LikedList.rollback(fresh, "c", Rating.LIKE, null).isEmpty())
+    }
 }

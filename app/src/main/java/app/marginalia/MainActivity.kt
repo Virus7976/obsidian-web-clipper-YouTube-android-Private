@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
         app.player.connectService(this)
         // A .obsi file (a video with its highlights, sent from another phone) opens the video. Read before the link
         // check, which would send a shared file on to ObsiLearn.
-        val obsi = savedInstanceState == null && runCatching { ObsiFile.open(this, intent) }.getOrDefault(false)
+        val obsi = savedInstanceState == null && ObsiFile.openInBackground(this, intent)
         // A restart (like a turn of the phone) must not send the same link again.
         if (savedInstanceState == null && !obsi) incoming = linkFrom(intent)
         // Opened only to pass a link on: step out of the way.
@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (intent.getBooleanExtra(ReviewReminder.EXTRA_REVIEW, false)) (application as MarginaliaApp).openReview.value = true
         if (intent.getBooleanExtra(EXTRA_NOW_PLAYING, false)) (application as MarginaliaApp).openNowPlaying.value = true
-        if (!runCatching { ObsiFile.open(this, intent) }.getOrDefault(false)) linkFrom(intent)?.let { incoming = it }
+        if (!ObsiFile.openInBackground(this, intent)) linkFrom(intent)?.let { incoming = it }
         openFrom(intent)
         WidgetActions.take(intent)
         intent?.getStringExtra(ObsiMovies.EXTRA_MOVIE)?.let { ObsiMovies.openRequest.value = it; intent.removeExtra(ObsiMovies.EXTRA_MOVIE) }

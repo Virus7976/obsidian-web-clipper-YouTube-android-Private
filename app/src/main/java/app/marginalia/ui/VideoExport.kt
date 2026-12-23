@@ -48,6 +48,7 @@ import app.obsi.core.export.RangeClip
 import app.obsi.core.ui.ReaderMenuOrigin
 import app.obsi.core.ui.SheetOrigin
 import app.obsi.core.ui.SmoothSheet
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -375,7 +376,7 @@ internal object VideoExport {
         val s = try { whole(ctx, finder, id, a, "$tag-a") { progress((vShare + it * (1 - vShare)) * 0.95f) } } catch (e: Throwable) { v.delete(); throw e }
         val out = ExportSave.workFile(ctx, "$tag-j-$id.${q.container.ext}")
         try {
-            withContext(Dispatchers.IO) { MediaJoin.join(v, s, out) { progress(0.95f + it * 0.05f) } }
+            withContext(Dispatchers.IO) { MediaJoin.join(v, s, out, active = { isActive }) { progress(0.95f + it * 0.05f) } }
         } finally {
             v.delete(); s.delete()
         }

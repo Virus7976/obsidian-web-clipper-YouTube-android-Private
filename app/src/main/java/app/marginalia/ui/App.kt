@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.Icons
 import app.obsi.core.widget.WidgetActions
+import app.obsi.core.nfc.NfcScreens
 import app.obsi.core.lock.PrivateUi
 
 import app.obsi.core.ui.WhatsNewAfterUpdate
@@ -225,6 +226,19 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
             val wantReview by app.openReview.collectAsState()
             androidx.compose.runtime.LaunchedEffect(wantReview) {
                 if (wantReview) { app.openReview.value = false; nav.openReview() }
+            }
+            // An NFC tag asked for one of ObsiTube's screens.
+            val nfcAsk by NfcScreens.ask.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(nfcAsk) {
+                val k = nfcAsk ?: return@LaunchedEffect
+                NfcScreens.ask.value = null
+                when (k) {
+                    "liked" -> nav.openLiked()
+                    "movies" -> nav.openMovies()
+                    "highlights" -> nav.openHighlights()
+                    "stats" -> nav.openStats()
+                    "review" -> nav.openReview()
+                }
             }
             // The media notification opens the video that is playing.
             val wantPlaying by app.openNowPlaying.collectAsState()

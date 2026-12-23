@@ -274,5 +274,15 @@
         <!-- Highlight and Review widgets live in ObsiRead only, so the widget list is not the same four times. -->
         <receiver android:name="app.obsi.core.widget.HighlightWidget" tools:node="remove" />
         <receiver android:name="app.obsi.core.widget.ReviewWidget" tools:node="remove" />
+        <!-- NFC tags: ObsiTube answers for stickers, cards and key fobs with nothing written on them, so a tag you
+             already have works by its own id. The other Obsi apps leave these alone, so no chooser comes up. Bank and
+             transit cards are not on the list (see obsi_nfc_tech). The activity itself is in obsi-core. -->
+        <activity android:name="app.obsi.core.nfc.NfcTapActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.nfc.action.TECH_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.nfc.action.TECH_DISCOVERED" android:resource="@xml/obsi_nfc_tech" />
+        </activity>
     </application>
 </manifest>
