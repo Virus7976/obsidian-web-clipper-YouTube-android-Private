@@ -1,0 +1,5 @@
+- Films have a Make context button under their quotes.
+- Context for films and shows now reads what others write about them (their Wikipedia page): how critics read it, what is true to life, and more.
+- Each quote's context has 3 to 5 bullet points under it. How these fit together has bullet points too.
+- When the page is found, only the words around each quote are sent to the AI, not the whole film. It costs less.
+- A film with no subtitles can get context from its page alone.
