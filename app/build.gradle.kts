@@ -14,8 +14,8 @@ android {
         applicationId = "app.marginalia"
         minSdk = 26
         targetSdk = 36
-        versionCode = 184
-        versionName = "2.101.0"
+        versionCode = 185
+        versionName = "2.102.0"
         // Keys for films and subtitles that ship with the app, so movie quotes work with nothing to set up.
         // They come from GitHub secrets at release time and never live in the repo. Without them the
         // strings stay empty (obsi-core's obsi_movie_keys.xml) and the user adds a free key once.
