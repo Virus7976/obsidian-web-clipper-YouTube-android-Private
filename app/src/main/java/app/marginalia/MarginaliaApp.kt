@@ -164,6 +164,9 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         library = Library(this)
         textIndex = app.obsi.core.data.TextIndex(java.io.File(filesDir, "text-index"), { library.loadTranscript(it) }, { library.transcriptStamp(it) })
         reviews = app.marginalia.data.Reviews(this)
+        // Film quotes: Memorize on each, and the picked ones come up in Review.
+        app.obsi.core.movie.MovieReview.cards = reviews
+        reviews.extra = { app.obsi.core.movie.MovieReview.entries(this) }
         playlists = Playlists(this)
         queue = PlayQueue(settings)
         youtube = YouTube { settings.value }
