@@ -1,0 +1,39 @@
+- Deep analysis (optional AI, all apps): Save and share has Analyze with AI. It reads the whole transcript and your highlights, then shows a review first: the people, places and ideas it found and the notes it would make or add to. Nothing is written until you tap Create. Every run is saved, and Undo takes its notes back out while the run is remembered.
+- Video and transcript together: drag the line between them for a bigger or smaller video, or hide the transcript. Turn the phone sideways for full screen; upright videos fill the height.
+- Swipes everywhere: Library rows right for Done, left to Pin. Feed right to Save, left to Hide (with Undo). Queue right for Play next, left to Remove (with Undo).
+- Search: type words like "this week", "over 20 min", a channel or a site and they turn into filters you can tap off. Recent searches come back with one tap.
+- Intro skip learns: skip the same intro twice on a channel and ObsiTube offers to skip it every time ("Skipped the intro", with Undo).
+- Coming back after a long pause goes back a few seconds so you know where you were. Shake the phone to add time to the sleep timer.
+- Keyboard: a hardware keyboard or Bluetooth remote controls play, seek, speed and highlights; hold Ctrl (or open Keyboard shortcuts) for the list. Shortcuts pause while you type.
+- Film quotes open in the Reel plugin on the computer at that quote.
+- Fixes: likes always go in the order you tapped and to the account you are signed in to; a big .obsi file opens without freezing the app; Cancel stops a long export at once; a missing file no longer goes into a zip as an empty file; YouTube no longer signs you out on one refused request; a very long number in search no longer crashes the app.
+- For (all apps): a highlight's ⋮ has For a note. Pick one of your Obsidian notes (the ones picked lately first, the Obsi folder left out); next time the last one is one tap ("For My essay"). It shows as a "For My essay" chip under the note, the ⋮ turns the accent colour, and Not for My essay or the chip's × takes it off, each with Undo.
+- Highlights page: a card's ⋮ and hold sheet have For a note, and a selection's menu puts many highlights For one note at once, with Undo. Cards say "For My essay" where the tag would be.
+- It goes into the vault note as a #for/My-essay tag on that highlight, so on the computer the Clips plugin shows it first in Gather highlights for this note, and lists every note with highlights waiting.
+- Movies sits near the top of Home while a film plays or once you have quotes: your latest films as posters, Mark quote one tap away. Hold "Movies" to catch a quote now.
+- The + sheet: Mark quote in the film playing now, or start one, or open Movies and quotes.
+- Every film quote has a ⋮ menu (Make context, Edit note and tags, Share as a card, Copy with context, Open in Obsidian, IMDb, Delete) and swipes: right makes context (or adds a note without AI), left deletes with Undo.
+- Tap a quote for its own page: the quote big with the poster, film, year and time, your note and tags, its context drawn like the vault note, and the lines around it in the film. Step to the next quote with the arrows or a swipe.
+- Caught a quote mid-sentence? On its page, tap the line before or after to add it, or an end line to take it out, with Undo.
+- Context now shows in the app: the headline and first lines under each quote, "How these fit together" over the film's quotes, a ring on ⋮ and a wait with its step while it is made, and Try again if it fails.
+- The film page lists every quote of the film in order, not just three.
+- Movies has a Quotes view: every quote of every film, searchable by its words, your notes and tags, its context and the film's name.
+- A watch's page: one ⋮ for the film (context, note, rename, subtitles, line up, IMDb, remove). Rename works again. Subtitles move to the end once they are in.
+- Picking a film says when it is still looking, and when nothing was found.
+- Sign in to YouTube: Settings > YouTube account opens YouTube's own sign-in page. ObsiTube never sees your password. Sign out there too.
+- Like and Dislike: in the player's menu (or as quick buttons), on every video's hold menu, and on the media card. The thumb fills when liked, and the like goes to your YouTube account.
+- Liked: Home > More > Liked lists every video you liked, here and on YouTube, newest first. Pull left to Unlike, with Undo. Pull down to read your YouTube likes again.
+- Likes made while signed out are kept in Liked; after you sign in, ObsiTube offers once to send them to YouTube. Likes that could not go (no network) go by themselves later.
+- Age-checked and "sign in to confirm" videos play when you are signed in, in the player, saved audio and Save and share. Signed out, the player says "This video needs a YouTube sign-in" with a Sign in button that comes back to the video.
+- If YouTube signs you out (the session ran out), ObsiTube says "You were signed out of YouTube" once, with Sign in.
+- Clips of highlights download only the seconds they need, not the whole video: a 20 second clip of an hour-long video is a few MB. The row shows that size. A video YouTube gives no index for says "Downloads 84 MB first".
+- Clips are cut from a sharp 720p picture where YouTube has one.
+- Highlights page: every card's ⋮ (and its hold sheet) has Save and share: a clip of that moment (MP4 or M4A), a .obsi file that opens the video there, and the highlight as Markdown, PDF, a web page or text.
+- Save and share grows out of the player's ⋮ and goes back into it.
+- All apps, Save and share: failures say what to do ("No connection. Check your internet and try again.", "The phone is out of space...") instead of raw errors.
+- NFC tags (all apps, on phones with NFC): Settings > NFC tags. Tap Add a tag and hold any sticker, card or key fob to the phone, name it, then add what a tap does.
+- A tag runs steps in any Obsi app on the phone: each step says which app runs it. Steps can wait on times, days, whether an ObsiTime timer runs, or the first tap of the day. A tag can take turns (tap 1 starts, tap 2 stops) or pick by time of day.
+- Write to a tag makes it open the right app even with every app closed, with no chooser. Lock the tag asks first. Run it now tests a tag. Delete, removing a step and removing a turn all have Undo.
+- While an Obsi app is open it reads tags itself, so no chooser comes up. A tag that is not set up offers Set it up (switch that off on the Tags page).
+- Tags are shared by all Obsi apps on the phone and can be saved to and loaded from the vault (Obsi/<App>/NFC tags.json) or a file.
+- NFC steps from ObsiTube: Continue, Open a video at a time, Play or pause, Next, Sleep timer, Open a YouTube link, Play the queue, Quick note, and open Liked, Movies, Highlights, Stats or Review.
