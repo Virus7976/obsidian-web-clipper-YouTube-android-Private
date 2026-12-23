@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -35,12 +36,16 @@ import app.obsi.core.export.ChunkDownload
 import app.obsi.core.export.ExportDoc
 import app.obsi.core.export.ExportNames
 import app.obsi.core.export.ExportOption
+import app.obsi.core.export.analyzeOptions
 import app.obsi.core.export.ExportPanel
 import app.obsi.core.export.ExportPictures
 import app.obsi.core.export.ExportSave
+import app.obsi.core.export.HighlightExport
 import app.obsi.core.export.MediaJoin
 import app.obsi.core.export.ObsiFile
 import app.obsi.core.link.Links
+import app.obsi.core.export.RangeClip
+import app.obsi.core.ui.ReaderMenuOrigin
 import app.obsi.core.ui.SheetOrigin
 import app.obsi.core.ui.SmoothSheet
 import kotlinx.coroutines.Dispatchers
@@ -53,7 +58,11 @@ import java.io.File
  * reader's ⋮ menu and a video's hold menu.
  */
 @Composable
-fun VideoExportSheet(video: SavedVideo, onDismiss: () -> Unit, transcript: TranscriptData? = null, atSec: Double = -1.0, origin: SheetOrigin? = null) {
+fun VideoExportSheet(
+    video: SavedVideo, onDismiss: () -> Unit, transcript: TranscriptData? = null, atSec: Double = -1.0,
+    // Opened from the reader's ⋮ menu: it grows out of that ⋮ and goes back into it.
+    origin: SheetOrigin? = ReaderMenuOrigin,
+) {
     SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false), origin = origin) {
         VideoExportPanel(video, onBack = null, transcript = transcript, atSec = atSec)
     }
@@ -146,32 +155,9 @@ internal object VideoExport {
         else picks?.m4a?.let { a -> out += single(finder, id, title, a, "m4a", "Audio (M4A)", "Plays anywhere" + kbps(a), "Audio") }
         picks?.opus?.let { a -> out += single(finder, id, title, a, "opus", "Audio (Opus)", "Smaller, same sound. A WebM file" + kbps(a), "Audio", mime = "audio/webm") }
 
-        // ---- Clips of highlights
-        val clipVideo = picks?.muxed ?: picks?.qualities?.firstOrNull { it.container == MediaJoin.Container.Mp4 }
-        val clipSound = if (cached != null) null else picks?.m4a
-        if (clipVideo != null || cached != null || clipSound != null) {
-            VideoExportData.clipHighlights(video.highlights).forEach { h ->
-                val (from, to) = VideoExportData.clipTimes(h, meta.durationSec)
-                val label = VideoExportData.clipLabel(h, meta.durationSec)
-                val about = "\u201C" + h.text.trim().replace(Regex("\\s+"), " ").take(70) + (if (h.text.trim().length > 70) "…\u201D" else "\u201D")
-                val clipName = "$title ${ExportNames.clock(from).replace(':', '.')}"
-                clipVideo?.let { q ->
-                    out += ExportOption.clip(
-                        "clip-${h.id}-mp4", "$label (MP4)", about, "mp4", from, to,
-                        input = { ctx, p -> wholeVideo(ctx, finder, id, q, "c${h.id}", p) }, name = clipName, group = "Clips", deleteInput = true,
-                    )
-                }
-                when {
-                    cached != null -> out += ExportOption.clip(
-                        "clip-${h.id}-m4a", "$label (M4A)", about, "m4a", from, to,
-                        input = { _, p -> p(1f); cached }, name = clipName, group = "Clips", deleteInput = false,
-                    )
-                    clipSound != null -> out += ExportOption.clip(
-                        "clip-${h.id}-m4a", "$label (M4A)", about, "m4a", from, to,
-                        input = { ctx, p -> whole(ctx, finder, id, clipSound, "ca${h.id}", p) }, name = clipName, group = "Clips", deleteInput = true,
-                    )
-                }
-            }
+        // ---- Clips of highlights: only the seconds each needs are downloaded, when YouTube says where they are.
+        if (picks != null || cached != null) {
+            VideoExportData.clipHighlights(video.highlights).forEach { h -> out += clipRows(finder, id, title, h, meta.durationSec, picks, cached) }
         }
 
         // ---- The transcript as a document, with the highlights marked in it
@@ -212,6 +198,7 @@ internal object VideoExport {
             if (!AutoClip.worked(msg)) throw IllegalStateException(msg ?: "Could not save the note.")
             msg ?: "Saved to Obsidian"
         }
+        if (cues.isNotEmpty() || video.highlights.isNotEmpty()) out += analyzeOptions(app, doc, itemKey = "tube:$id")
         return out
     }
 
@@ -241,6 +228,99 @@ internal object VideoExport {
             },
             timeLink = { t -> youTubeLink(id, t) },
         ).markBody()
+    }
+
+    /**
+     * The clip rows of one highlight: MP4 (picture and sound) and M4A (sound). Each downloads only the segments the
+     * clip falls in ([RangeClip]) and shows that size; a stream YouTube gave no index for is cut from the whole file,
+     * and the row says how much that is. The sound saved for offline is cut with no download at all.
+     */
+    fun clipRows(
+        finder: VideoFiles, id: String, title: String, h: app.obsi.core.data.Highlight, durationSec: Int, picks: MediaPicks?, cached: File?,
+    ): List<ExportOption> {
+        val (from, to) = VideoExportData.clipTimes(h, durationSec)
+        val label = VideoExportData.clipLabel(h, durationSec)
+        val about = VideoExportData.clipAbout(h.text)
+        val clipName = "$title ${ExportNames.clock(from).replace(':', '.')}"
+        val rows = ArrayList<ExportOption>()
+        val ranged = picks?.clip
+        val full = picks?.muxed ?: picks?.qualities?.firstOrNull { it.container == MediaJoin.Container.Mp4 }
+        if (ranged != null || full != null) {
+            val streams = ranged?.let { q -> q.audio?.let { a -> listOf(stream(finder, id, q.video), stream(finder, id, a)) } }.orEmpty()
+            rows += ExportOption.rangeClip(
+                "clip-${h.id}-mp4", "$label (MP4)", about, "mp4", from, to, streams,
+                whole = if (full == null) null else wholeOf(finder, id, full, "c${h.id}"),
+                wholeBytes = full?.bytes, name = clipName, group = "Clips",
+            )
+        }
+        val sound = picks?.m4a
+        when {
+            cached != null -> rows += ExportOption.clip(
+                "clip-${h.id}-m4a", "$label (M4A)", about, "m4a", from, to,
+                input = { _, p -> p(1f); cached }, name = clipName, group = "Clips", deleteInput = false,
+            )
+            sound != null -> rows += ExportOption.rangeClip(
+                "clip-${h.id}-m4a", "$label (M4A)", about, "m4a", from, to, listOf(stream(finder, id, sound)),
+                whole = { ctx, p -> whole(ctx, finder, id, sound, "ca${h.id}", p) }, wholeBytes = sound.bytes, name = clipName, group = "Clips",
+            )
+        }
+        return rows
+    }
+
+    /** The whole video, for a clip whose streams have no index. */
+    private fun wholeOf(finder: VideoFiles, id: String, q: MediaQuality, tag: String): suspend (Context, (Float) -> Unit) -> File =
+        { ctx, p -> wholeVideo(ctx, finder, id, q, tag, p) }
+
+    /** A stream to cut a clip from, named by video and itag so its index is read once even when its link changes. */
+    private fun stream(finder: VideoFiles, id: String, f: MediaFile) =
+        RangeClip.Stream(finder.source(id, f), f.index, key = "yt:$id:${f.itag}:${f.bytes ?: 0}")
+
+    /**
+     * Save and share for one highlight on the Highlights page: its clip (MP4 and M4A) and a `.obsi` file that opens
+     * the video at it. The clip rows find the video's files only when the sheet asks for their size or a row runs,
+     * so the sheet opens at once. Core adds the highlight as text after these.
+     */
+    fun highlightOptions(app: MarginaliaApp, videoId: String, h: app.obsi.core.data.Highlight): List<ExportOption> {
+        val video = app.library.get(videoId) ?: return emptyList()
+        val meta = video.meta
+        val title = meta.title.ifBlank { "YouTube video" }
+        val finder = finder(app)
+        val cached = cachedAudio(app, videoId)
+        val out = ArrayList<ExportOption>()
+        if (!h.picture && h.endSec > h.startSec - 0.001) {
+            // The rows as the video's sheet makes them, built once the files are found.
+            val (from, _) = VideoExportData.clipTimes(h, meta.durationSec)
+            val label = VideoExportData.clipLabel(h, meta.durationSec)
+            val about = VideoExportData.clipAbout(h.text)
+            val clipName = "$title ${ExportNames.clock(from).replace(':', '.')}"
+            val real = LazyRows { clipRows(finder, videoId, title, h, meta.durationSec, if (cached != null && it == "m4a") null else finder.find(videoId), cached) }
+            out += real.row("clip-${h.id}-mp4", "$label (MP4)", about, "mp4", clipName)
+            out += real.row("clip-${h.id}-m4a", "$label (M4A)", about, "m4a", clipName)
+        }
+        out += ExportOption.obsi(
+            ObsiFile.Item(
+                app = ObsiFile.appKey(ObsiApp.Tube), kind = "video", id = videoId, url = meta.url, title = title, author = meta.author,
+                place = ObsiFile.Place(sec = h.startSec.coerceAtLeast(0.0)), highlights = listOf(h), tags = video.tags,
+                made = System.currentTimeMillis(), extra = VideoExportData.extraOf(meta),
+            ),
+        ).let { HighlightExport.named(it, "$title ${ExportNames.clock(h.startSec).replace(':', '.')}") }
+        return out
+    }
+
+    /**
+     * Rows whose real form is known only once the video's files are found: each keeps its name and place in the
+     * sheet, and finds its real row (by id) when the sheet asks its size or it runs.
+     */
+    private class LazyRows(private val make: suspend (ext: String) -> List<ExportOption>) {
+        fun row(rowId: String, label: String, about: String, ext: String, name: String) = ExportOption(
+            rowId, label, about, Icons.Rounded.ContentCut, ext, name = name, group = "Clip",
+            measureLine = suspend { real(rowId, ext)?.let { r -> r.measureLine?.invoke() ?: r.size } },
+        ) { ctx, o, progress ->
+            val r = real(rowId, ext) ?: throw IllegalStateException("YouTube did not give the video's files just now. Try again in a moment.")
+            r.write(ctx, o, progress)
+        }
+
+        private suspend fun real(rowId: String, ext: String): ExportOption? = make(ext).firstOrNull { it.id == rowId }
     }
 
     private fun kbps(f: MediaFile): String = if (f.bitrate > 0) ". ${f.bitrate / 1000} kbps" else ""

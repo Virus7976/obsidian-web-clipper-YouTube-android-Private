@@ -4,6 +4,8 @@ import app.marginalia.data.SubsImport
 import app.marginalia.data.Channel
 
 import androidx.compose.material.icons.rounded.Movie
+import app.obsi.core.movie.Movies
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Subscriptions
 import app.obsi.core.data.HttpWords
 import app.obsi.core.*
@@ -217,10 +219,23 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
                 )
                 if (input.isNotBlank() && !busy) PillButton("Search", { go(input) }, Modifier.weight(1f))
             }
-            // Movies are not on YouTube: a quiet way in, only while nothing is typed.
+            // Movies are not on YouTube: their own way in, only while nothing is typed. While one plays, Mark quote
+            // catches the line at once; otherwise start one, or open the films and quotes you have.
             if (input.isBlank() && !busy) GroupCard {
-                ListRow(androidx.compose.material.icons.Icons.Rounded.Movie, "Mark quotes in a movie") { onDismiss(); nav.startMovie() }
-                ListRow(androidx.compose.material.icons.Icons.Rounded.Subscriptions, "Import subscriptions", subtitle = "From YouTube, NewPipe or an OPML file") {
+                val watching = Movies.store(ctx).active
+                if (watching != null) {
+                    ListRow(
+                        "Mark quote", if (PrivateMovies.isPrivate(watching)) "In the film playing now" else "In ${watching.label}",
+                        Icons.Rounded.Movie, onClick = { onDismiss(); catchQuote(ctx, nav) },
+                    )
+                    ListRow(Icons.Rounded.FormatQuote, "Open the film's quotes") { onDismiss(); nav.openMovie(watching.id) }
+                } else {
+                    ListRow(Icons.Rounded.Movie, "Mark quotes in a movie", subtitle = "Pick the film, then tap Mark quote as a line lands") { onDismiss(); nav.startMovie() }
+                    if (Movies.store(ctx).movies.value.isNotEmpty()) {
+                        ListRow(Icons.Rounded.FormatQuote, "Movies and quotes") { onDismiss(); nav.openMovies() }
+                    }
+                }
+                ListRow(Icons.Rounded.Subscriptions, "Import subscriptions", subtitle = "From YouTube, NewPipe or an OPML file") {
                     pickSubs.launch(arrayOf("*/*"))
                 }
             }

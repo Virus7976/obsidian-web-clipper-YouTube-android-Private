@@ -209,6 +209,52 @@ class YouTube(private val settings: () -> AppSettings) {
         }
     }
 
+    // ---------- signed in ----------
+
+    /** Set by the app: the person's own YouTube account, for videos YouTube plays only to signed-in people. */
+    @Volatile var account: app.obsi.core.youtube.YouTubeAccount? = null
+
+    /** Why YouTube refused the last signed-in try, in its own words, or null. */
+    @Volatile var signedInRefusal: String? = null
+        private set
+
+    /**
+     * The player answer for [id] asked as the signed-in account, the way youtube.com asks: the web player with the
+     * account's cookies. This is what plays age-checked and "sign in to confirm" videos. Every link in it is
+     * ready to use: scrambled signatures and the slow-down parameter are undone with NewPipe's reading of
+     * YouTube's own player script. Null when no one is signed in or YouTube still says no.
+     */
+    internal suspend fun signedInPlayer(id: String): JsonObject? = withContext(Dispatchers.IO) {
+        signedInRefusal = null
+        val acc = account?.takeIf { it.signedIn } ?: return@withContext null
+        NewPipeBridge.ensureInit(http)
+        // Which version of the player script the links are scrambled for. Without it they may not match.
+        val sts = runCatching { org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager.getSignatureTimestamp(id) }.getOrNull()
+        val resp = acc.post("player", app.obsi.core.youtube.YouTubeAuth.playerBody(id, sts), http) as? JsonObject ?: return@withContext null
+        if (!app.obsi.core.youtube.Restricted.playable(resp)) {
+            signedInRefusal = app.obsi.core.youtube.Restricted.reasonOf(resp)
+            return@withContext null
+        }
+        val sd = resp["streamingData"] as? JsonObject ?: return@withContext null
+        fun unlocked(list: JsonElement?): JsonArray = JsonArray((list as? JsonArray).orEmpty().mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val url = unlockedUrl(id, o) ?: return@mapNotNull null
+            JsonObject(o + ("url" to JsonPrimitive(url)))
+        })
+        JsonObject(resp + ("streamingData" to JsonObject(sd + mapOf("adaptiveFormats" to unlocked(sd["adaptiveFormats"]), "formats" to unlocked(sd["formats"])))))
+    }
+
+    /** One format's link, unscrambled: its signature put back, and its "n" parameter undone so it is not slowed down. */
+    private fun unlockedUrl(id: String, o: JsonObject): String? = runCatching {
+        val plain = o.str("url") ?: o.str("signatureCipher")?.let { c ->
+            val cipher = app.obsi.core.youtube.YouTubeAuth.cipher(c) ?: return@let null
+            val s = cipher.s ?: return@let cipher.url
+            val sig = org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager.deobfuscateSignature(id, s)
+            cipher.url + "&" + cipher.sp + "=" + java.net.URLEncoder.encode(sig, "UTF-8")
+        } ?: return@runCatching null
+        org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager.getUrlWithThrottlingParameterDeobfuscated(id, plain)
+    }.getOrNull()
+
     private fun captionTracks(resp: JsonObject): List<Track> {
         val list = resp["captions"]?.jsonObject
             ?.get("playerCaptionsTracklistRenderer")?.jsonObject

@@ -36,15 +36,22 @@ class YouTubeSource(
     override val refusalIsFinal = true
 
     override val noSourceText: String
-        get() = noSourceText(finder.lastRefusal)
+        get() = noSourceText(finder.lastRefusal, finder.needsSignIn)
 
     override fun allFailedText(why: String) = "Every source failed ($why). Try again in a minute."
 }
 
-/** What to say when no source plays, from why YouTube refused (its own words), if it said. */
-internal fun noSourceText(refusal: String?): String {
+/** Said when a video needs a signed-in YouTube account and none is signed in. The player adds a Sign in button. */
+const val NEEDS_SIGN_IN = "This video needs a YouTube sign-in."
+
+/**
+ * What to say when no source plays, from why YouTube refused (its own words), if it said. [needsSignIn]: the video
+ * plays only to signed-in people and no one is signed in.
+ */
+internal fun noSourceText(refusal: String?, needsSignIn: Boolean = false): String {
     val r = refusal?.trim().orEmpty()
     return when {
+        needsSignIn -> NEEDS_SIGN_IN
         r.contains("not a bot", ignoreCase = true) ->
             "YouTube wanted to check that you are not a bot, so it would not play this video now. Try again in a few minutes, or open it in YouTube."
         r.contains("your age", ignoreCase = true) || r.contains("age-restricted", ignoreCase = true) -> "YouTube plays this video only to signed-in adults. Open it in YouTube."

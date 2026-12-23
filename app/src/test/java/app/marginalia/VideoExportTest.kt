@@ -209,4 +209,33 @@ class VideoExportTest {
         assertEquals("Some channel", m.channel)
         assertEquals("2024-05-01", m.published)
     }
+
+    @Test fun clipsAreCutFromAnIndexedPictureNear720AndTheM4a() {
+        fun indexed(f: MediaFile) = f.copy(initEnd = 740, indexStart = 741, indexEnd = 1600)
+        val sound = indexed(audio(140, "audio/mp4; codecs=\"mp4a.40.2\"", 128))
+        val p480 = indexed(picture(135, "video/mp4; codecs=\"avc1.4d401e\"", 480))
+        val p720 = indexed(picture(136, "video/mp4; codecs=\"avc1.4d401f\"", 720))
+        val p1080 = indexed(picture(137, "video/mp4; codecs=\"avc1.640028\"", 1080))
+        val vp720 = indexed(picture(247, "video/webm; codecs=\"vp9\"", 720))
+        val p = MediaPicks.pick(listOf(sound, p480, p720, p1080, vp720, muxed), sdk = 34)
+        assertEquals(136, p.clip?.video?.itag)
+        assertEquals(140, p.clip?.audio?.itag)
+        assertEquals(MediaJoin.Container.Mp4, p.clip?.container)
+        // Only bigger pictures: the smallest of them.
+        assertEquals(137, MediaPicks.pick(listOf(sound, p1080), sdk = 34).clip?.video?.itag)
+        // No index on the sound, or on any picture: no clip quality, so clips use the whole file.
+        assertNull(MediaPicks.pick(listOf(audio(140, "audio/mp4; codecs=\"mp4a.40.2\"", 128), p720), sdk = 34).clip)
+        assertNull(MediaPicks.pick(listOf(sound, picture(136, "video/mp4; codecs=\"avc1.4d401f\"", 720)), sdk = 34).clip)
+        // The clip's picture is checked and sized with the rest.
+        assertTrue(p.files.any { it.itag == 136 })
+        assertNull("a file that does not work drops the clip quality", p.keep(p.files.filter { it.itag != 136 }.associate { it.url to 1000L }).clip)
+    }
+
+    @Test fun clipRowSaysItsWordsShort() {
+        assertEquals("\u201CTo be or not\u201D", VideoExportData.clipAbout("  To be\n or   not "))
+        val long = VideoExportData.clipAbout("word ".repeat(40))
+        assertTrue(long.endsWith("\u2026\u201D"))
+        assertTrue(long.length <= 73)
+    }
 }
+

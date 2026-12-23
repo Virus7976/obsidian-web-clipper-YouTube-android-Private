@@ -111,8 +111,21 @@ class StreamFinder(
     @Volatile var lastRefusal: String? = null
         private set
 
+    /**
+     * True when the last lookup found a video YouTube plays only to signed-in people (an age check, "sign in to
+     * confirm", members only) and no source could play it. Signed in, the account was asked too.
+     */
+    @Volatile var needsSignIn: Boolean = false
+        private set
+
+    /** Set while looking up: some source said the video needs a signed-in account. */
+    @Volatile private var restricted = false
+
     fun candidates(id: String): Flow<Streams> = channelFlow {
         lastRefusal = null
+        needsSignIn = false
+        restricted = false
+        val found = java.util.concurrent.atomic.AtomicBoolean(false)
         val known = synchronized(recent) { recent[id] }
         if (known != null && System.currentTimeMillis() - known.first < KEEP_LINKS_MS) {
             // If it fails, the player asks for the next one, and the normal lookup below runs.
@@ -121,16 +134,28 @@ class StreamFinder(
         }
         // All quick sources are asked at the same time. The first one that really plays goes first.
         coroutineScope {
-            for (c in listOf("ANDROID_VR", "ANDROID", "IOS")) launch { checked(c) { fromClient(id, c) }?.let { send(it) } }
-            launch { checked("newpipe") { fromNewPipe(id) }?.let { send(it) } }
+            for (c in listOf("ANDROID_VR", "ANDROID", "IOS")) launch { checked(c) { fromClient(id, c) }?.let { found.set(true); send(it) } }
+            launch { checked("newpipe") { fromNewPipe(id) }?.let { found.set(true); send(it) } }
+        }
+        // A video YouTube plays only to signed-in people: asked as the signed-in account, before the community
+        // servers. Not signed in: the community servers still get a try; if they fail too, the player says the
+        // video needs a sign-in, with a Sign in button.
+        if (!found.get() && (restricted || app.obsi.core.youtube.Restricted.ofMessage(lastRefusal))) {
+            val account = yt.account
+            if (account?.signedIn == true) {
+                checked("signedin") { fromSignedIn(id) }?.let { found.set(true); send(it) }
+                if (!found.get()) yt.signedInRefusal?.let { lastRefusal = it }
+            } else needsSignIn = true
         }
         // The community servers are slower. They are only asked when the quick sources are used up.
         for (base in runCatching { pipedInstances() }.getOrDefault(emptyList()).take(4)) {
-            checked("piped") { fromPiped(id, base) }?.let { send(it) }
+            checked("piped") { fromPiped(id, base) }?.let { found.set(true); send(it) }
         }
         for (base in runCatching { invidiousInstances() }.getOrDefault(emptyList()).take(4)) {
-            checked("invidious") { fromInvidious(id, base) }?.let { send(it) }
+            checked("invidious") { fromInvidious(id, base) }?.let { found.set(true); send(it) }
         }
+        // Nothing played a video that needs the account, after a session that ended by itself: say so, with Sign in.
+        if (!found.get() && needsSignIn) yt.account?.needed()
     }.flowOn(Dispatchers.IO).buffer(Channel.RENDEZVOUS)
 
     /** Looks a source up and keeps only the links that really play. A picture that fails is dropped; the sound still plays. */
@@ -177,7 +202,18 @@ class StreamFinder(
     private suspend fun fromClient(id: String, client: String): Streams? {
         val resp = yt.playerResponse(id, client)
         val play = resp["playabilityStatus"] as? JsonObject
-        if (play != null && play.str("status") != "OK") play.str("reason")?.let { lastRefusal = it }
+        if (play != null && play.str("status") != "OK") {
+            play.str("reason")?.let { lastRefusal = it }
+            if (app.obsi.core.youtube.Restricted.ofPlayer(resp)) restricted = true
+        }
+        return pick(resp, client.lowercase())
+    }
+
+    /** The signed-in account's own player answer, with its links unscrambled (see [YouTube.signedInPlayer]). */
+    private suspend fun fromSignedIn(id: String): Streams? = yt.signedInPlayer(id)?.let { pick(it, "signedin") }
+
+    /** The best sound, picture-and-sound and picture-only links in a player answer. */
+    private fun pick(resp: JsonObject, via: String): Streams? {
         val sd = resp["streamingData"] as? JsonObject ?: return null
         val adaptive = sd["adaptiveFormats"] as? JsonArray ?: JsonArray(emptyList())
         val muxed = sd["formats"] as? JsonArray ?: JsonArray(emptyList())
@@ -200,7 +236,7 @@ class StreamFinder(
             .filter { (it.str("mimeType") ?: "").startsWith("video/mp4") && it.str("url") != null }
             .maxByOrNull { it.num("height") ?: 0.0 }
             ?.takeUnless { dubs && picture != null }
-        return Streams(audio.str("url")!!, video?.str("url"), client.lowercase(), picture?.str("url"))
+        return Streams(audio.str("url")!!, video?.str("url"), via, picture?.str("url"))
     }
 
     // ---------- 2. NewPipe Extractor ----------
@@ -212,6 +248,7 @@ class StreamFinder(
             ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$id").apply { fetchPage() }
         } catch (e: Exception) {
             e.message?.takeIf { it.isNotBlank() }?.let { if (lastRefusal == null) lastRefusal = it }
+            if (e is org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException || app.obsi.core.youtube.Restricted.ofMessage(e.message)) restricted = true
             throw e
         }
         val audio = info.audioStreams

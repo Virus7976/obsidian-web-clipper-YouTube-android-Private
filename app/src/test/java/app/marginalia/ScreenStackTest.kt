@@ -13,7 +13,7 @@ class ScreenStackTest {
     private val every = listOf(
         Screen.Home, Screen.Welcome, Screen.Reader("abc123"), Screen.Channel("https://www.youtube.com/@someone"),
         Screen.YtList("PL123"), Screen.Settings, Screen.Review, Screen.Highlights, Screen.Stats,
-        Screen.Template("t1"), Screen.Movies, Screen.SavedAudio, Screen.Movie("m:1"), Screen.MovieSettings,
+        Screen.Template("t1"), Screen.Movies, Screen.SavedAudio, Screen.Movie("m:1"), Screen.MovieSettings, Screen.Account(false), Screen.Liked, Screen.PlayerTricks,
     )
 
     @Test fun everyScreenComesBackTheSame() {

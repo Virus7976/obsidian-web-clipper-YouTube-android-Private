@@ -5,6 +5,9 @@ import app.obsi.core.movie.Movies as ObsiMovies
 import app.obsi.core.movie.MovieMarker
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.Icons
 import app.obsi.core.widget.WidgetActions
 import app.obsi.core.lock.PrivateUi
 
@@ -64,6 +67,10 @@ class Nav(
     val openMovies: () -> Unit = {},
     val openMovie: (String) -> Unit = {},
     val startMovie: () -> Unit = {},
+    /** Every liked video, here and on YouTube. */
+    val openLiked: () -> Unit = {},
+    /** Settings › YouTube account. [signIn] opens YouTube's sign-in page at once, and comes back after. */
+    val openAccount: (signIn: Boolean) -> Unit = {},
 )
 
 val LocalNav = staticCompositionLocalOf<Nav> { error("Nav not provided") }
@@ -82,8 +89,12 @@ sealed interface Screen {
     data class Template(val id: String) : Screen
     data object Movies : Screen
     data object SavedAudio : Screen
+    data object PlayerTricks : Screen
     data class Movie(val id: String) : Screen
     data object MovieSettings : Screen
+    /** Settings › YouTube account; [signIn] goes straight to YouTube's sign-in page. */
+    data class Account(val signIn: Boolean = false) : Screen
+    data object Liked : Screen
 }
 
 @Composable
@@ -141,6 +152,8 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                     openMovies = { if (stack.last() != Screen.Movies) stack.add(Screen.Movies) },
                     startMovie = { startingMovie = true },
                     openMovie = { pushMovie(it) },
+                    openLiked = { if (stack.last() != Screen.Liked) stack.add(Screen.Liked) },
+                    openAccount = { signIn -> if (stack.last() !is Screen.Account) stack.add(Screen.Account(signIn)) },
                     openChannelOfVideo = { id ->
                         scope.launch {
                             val url = runCatching { ChannelSource.channelOfVideo(app.youtube, id) }.getOrNull()
@@ -201,6 +214,12 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
             androidx.compose.runtime.LaunchedEffect(widgetAsk) {
                 if (widgetAsk != null) while (stack.size > 1 && stack.last() != Screen.Welcome) stack.removeAt(stack.lastIndex)
             }
+            // A Sign in button anywhere (a notice, the player, the Liked list) opens YouTube's sign-in page over
+            // the screen it came from, and goes back to it after.
+            val wantSignIn by app.account.openSignIn.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(wantSignIn) {
+                if (wantSignIn) { app.account.openSignIn.value = false; nav.openAccount(true) }
+            }
             CompositionLocalProvider(LocalNav provides nav) {
             // The daily reminder opens Review.
             val wantReview by app.openReview.collectAsState()
@@ -258,19 +277,24 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                         is Screen.Reader -> ReaderScreen(screen.id, onBack = { if (stack.last() == screen) pop() })
                         is Screen.Channel -> ChannelScreen(screen.url, onBack = { pop() })
                         is Screen.YtList -> YtPlaylistScreen(screen.id, onBack = { pop() })
-                        Screen.Settings -> SettingsScreen(
+                        Screen.Settings -> { val account by app.account.state.collectAsState(); SettingsScreen(
                             onBack = { pop() },
                             onEditTemplate = { stack.add(Screen.Template(it)) },
                             appPages = listOf(
                                 SettingsEntry("movies", "Movie quotes", "Mark quote button, subtitles", androidx.compose.material.icons.Icons.Rounded.Movie),
                                 SettingsEntry("audio", "Saved audio", "Room it takes, remove", androidx.compose.material.icons.Icons.Rounded.Download),
+                                SettingsEntry("tricks", "Shortcuts and skips", "Keyboard, volume keys, intros", Icons.Rounded.Keyboard),
+                                SettingsEntry("youtube", "YouTube account", account.said.takeIf { account.signedIn || account.lost } ?: "Sign in to like videos and play restricted ones", Icons.Rounded.AccountCircle),
                             ),
-                            onAppPage = { if (it == "movies") stack.add(Screen.MovieSettings) else if (it == "audio") stack.add(Screen.SavedAudio) },
-                        )
+                            onAppPage = { when (it) { "movies" -> stack.add(Screen.MovieSettings); "audio" -> stack.add(Screen.SavedAudio); "tricks" -> stack.add(Screen.PlayerTricks); "youtube" -> nav.openAccount(false) } },
+                        ) }
                         Screen.Movies -> MoviesScreen(onBack = { pop() }, onOpen = { pushMovie(it) }, onStart = { startingMovie = true })
                         is Screen.Movie -> MovieScreen(screen.id, onBack = { if (stack.last() == screen) pop() })
                         Screen.MovieSettings -> MovieSettingsPage(onBack = { pop() })
                         Screen.SavedAudio -> SavedAudioPage(onBack = { pop() })
+                        Screen.PlayerTricks -> PlayerTricksPage(onBack = { pop() })
+                        is Screen.Account -> YouTubeAccountScreen(screen.signIn, onBack = { if (stack.last() == screen) pop() })
+                        Screen.Liked -> LikedScreen(onBack = { pop() })
                         is Screen.Template -> TemplateEditorScreen(screen.id, onBack = { pop() })
                         Screen.Review -> ReviewScreen(onBack = { pop() })
                         Screen.Highlights -> HighlightsScreen(onBack = { pop() })
@@ -302,6 +326,9 @@ private fun depth(s: Screen) = when (s) {
     is Screen.Movie -> 2
     Screen.MovieSettings -> 2
     Screen.SavedAudio -> 2
+    Screen.PlayerTricks -> 2
+    is Screen.Account -> 2
+    Screen.Liked -> 1
 }
 
 /** A screen as a short line of text, to keep the open screens when Android ends the app. */
@@ -318,8 +345,12 @@ internal fun screenKey(s: Screen): String = when (s) {
     is Screen.Template -> "template:" + s.id
     Screen.Movies -> "movies"
     Screen.SavedAudio -> "audio"
+    Screen.PlayerTricks -> "tricks"
     is Screen.Movie -> "movie:" + s.id
     Screen.MovieSettings -> "moviesettings"
+    // Coming back after hours, the account page opens as it is, never the sign-in page by itself.
+    is Screen.Account -> "account"
+    Screen.Liked -> "liked"
 }
 
 /** The screen a [screenKey] line names, or null for one this version does not know. */
@@ -339,8 +370,11 @@ internal fun screenOf(key: String): Screen? {
         "template" -> arg.takeIf { it.isNotEmpty() }?.let { Screen.Template(it) }
         "movies" -> Screen.Movies
         "audio" -> Screen.SavedAudio
+        "tricks" -> Screen.PlayerTricks
         "movie" -> arg.takeIf { it.isNotEmpty() }?.let { Screen.Movie(it) }
         "moviesettings" -> Screen.MovieSettings
+        "account" -> Screen.Account(false)
+        "liked" -> Screen.Liked
         else -> null
     }
 }

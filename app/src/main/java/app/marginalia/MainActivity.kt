@@ -2,6 +2,7 @@ package app.marginalia
 
 import app.obsi.core.ui.AppLockGate
 import app.obsi.core.widget.WidgetActions
+import app.obsi.core.player.KeyRouter
 import app.obsi.core.export.ObsiFile
 
 import app.obsi.core.*
@@ -70,6 +71,11 @@ class MainActivity : ComponentActivity() {
         (application as MarginaliaApp).inForeground = false
         (application as MarginaliaApp).player.savePosition()
     }
+
+    // Keyboard shortcuts (and volume keys that step through highlights) go to the screen on show first.
+    // Sheets and dialogs are their own windows, so a key typed in one never comes here.
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        KeyRouter.dispatch(event) || super.dispatchKeyEvent(event)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

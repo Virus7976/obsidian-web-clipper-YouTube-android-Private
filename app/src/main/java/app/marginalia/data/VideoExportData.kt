@@ -56,6 +56,12 @@ object VideoExportData {
         return "Clip ${ExportNames.clock(a)} to ${ExportNames.clock(b)}"
     }
 
+    /** The line under a clip's row: its words in quotes, cut at [max] characters. */
+    fun clipAbout(text: String, max: Int = 70): String {
+        val words = text.trim().replace(Regex("\\s+"), " ")
+        return "\u201C" + (if (words.length > max) words.take(max).trimEnd() + "\u2026" else words) + "\u201D"
+    }
+
     /** The highlights clips are offered for: the most recent [max], in the order they come in the video. */
     fun clipHighlights(all: List<Highlight>, max: Int = 5): List<Highlight> =
         all.filter { !it.picture && it.endSec > it.startSec - 0.001 }

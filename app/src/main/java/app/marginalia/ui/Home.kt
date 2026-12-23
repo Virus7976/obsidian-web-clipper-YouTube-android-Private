@@ -1,5 +1,6 @@
 package app.marginalia.ui
 
+import app.marginalia.data.LikedList
 import app.obsi.core.phone.Haptics
 import app.obsi.core.ui.PrivateMovies
 import app.obsi.core.ui.notPrivatePlaylists
@@ -77,6 +78,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.BorderColor
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Search
@@ -167,6 +169,8 @@ fun HomeScreen(
     /** The Add button, so the add sheet grows out of it. */
     val addOrigin = rememberSheetOrigin()
     var searchOpen by remember { mutableStateOf(false) }
+    /** Words search opens with: the last search, after a hold on the search button. */
+    var searchStart by remember { mutableStateOf("") }
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var actionsMeta by remember { mutableStateOf<VideoMeta?>(null) }
     var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -289,6 +293,11 @@ fun HomeScreen(
     }
     // A small "Added to queue" or "Playing next" with Undo, from anywhere on this screen.
     QueueAddedHost(app.queue, snackbar)
+    // "You were signed out of YouTube", the offer to send likes saved while signed out: with Sign in or Send.
+    AccountNotices(snackbar)
+    val likesNow by app.likes.state.collectAsState()
+    val likedCount = remember(likesNow) { LikedList.liked(likesNow.items).size }
+    val signedIn = app.account.state.collectAsState().value.signedIn
 
     Box(Modifier.fillMaxSize()) {
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(
@@ -360,7 +369,7 @@ fun HomeScreen(
                                 addOpen = true
                             }) { addInitial = null; addOpen = true }
                         }
-                        if (visibleTabs.size <= 1) RoundButton(Icons.Rounded.Search, "Search everything") { searchOpen = true }
+                        if (visibleTabs.size <= 1) RoundButton(Icons.Rounded.Search, "Search everything", onLongClick = { searchStart = settings.recentSearches.firstOrNull().orEmpty(); searchOpen = true }, onLongClickLabel = "Search again") { searchStart = ""; searchOpen = true }
                         // A ring while an update downloads, a dot when one is out or ready to install. Otherwise a ring
                         // while a long job runs, like linking past items: the update ring wins. The update sheet grows out of it.
                         val mark = rememberUpdateMark()
@@ -393,6 +402,9 @@ fun HomeScreen(
                     }
                 }
             }
+
+            // Movies right under it while a film plays or once you have quotes (see HomeMovies.kt).
+            if (browsing) homeMovies(movieList)
 
             // The search icon covers everything you saved. A box here is only for a long list of this one kind.
             val listSize = when {
@@ -553,7 +565,9 @@ fun HomeScreen(
                 Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 16.dp)) {
                     Text("More", Modifier.padding(start = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if ("review" !in visibleTabs) ReviewRow(nav.openReview, dueCount)
-                    if (movieList.isNotEmpty() || reelTitles.isNotEmpty()) {
+                    // Films in Reel but no quote yet, or only private ones: Movies is here. Otherwise it is near the top.
+                    val moviesUp = movieList.any { it.active } || movieList.any { m -> !PrivateMovies.isPrivate(m) && m.quotes.any { it.text.isNotBlank() || it.note.isNotBlank() } }
+                    if (!moviesUp && (movieList.isNotEmpty() || reelTitles.isNotEmpty())) {
                         val watching = movieList.firstOrNull { it.active }
                         ListRow(
                             // A private film's name stays out of Home.
@@ -572,6 +586,8 @@ fun HomeScreen(
                         )
                     }
                     if (savedCount > 0) ListRow("Highlights", icon = Icons.Rounded.BorderColor, value = glanceCount(savedCount), onClick = nav.openHighlights)
+                    // Shows once there is something liked, or a YouTube account to read likes from.
+                    if (likedCount > 0 || signedIn) ListRow("Liked", icon = Icons.Rounded.ThumbUp, value = glanceCount(likedCount), onClick = nav.openLiked)
                     StatsRow(nav.openStats)
                 }
             }
@@ -598,7 +614,8 @@ fun HomeScreen(
         }
 
         if (searchOpen) LibrarySearchSheet(
-            onDismiss = { searchOpen = false },
+            startWith = searchStart,
+            onDismiss = { searchOpen = false; searchStart = "" },
             onOpenPlaylist = { id ->
                 query = ""; tab = "library"
                 if (playlists.firstOrNull { it.id == id }?.folder == true) { openPlaylist = null; plUi.folder = id; page = "playlists" }
@@ -835,7 +852,8 @@ fun HomeScreen(
         val tabbed = visibleTabs.size > 1
         HomeDock(
             listen = null,
-            onSearch = { searchOpen = true },
+            onSearch = { searchStart = ""; searchOpen = true },
+            onSearchHold = { searchStart = settings.recentSearches.firstOrNull().orEmpty(); searchOpen = true },
             media = { NowPlayingBar(Modifier, onOpen) },
             tabs = if (tabbed) ({
                 BottomTabs(
@@ -888,7 +906,7 @@ private fun NowPlayingBar(modifier: Modifier, onOpen: (String) -> Unit) {
  * in every list on Home, so the page reads as one list. Hold it, or tap the dots, for everything else.
  */
 @Composable
-private fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onClick: () -> Unit) {
+internal fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth()

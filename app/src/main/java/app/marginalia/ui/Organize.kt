@@ -1,5 +1,6 @@
 package app.marginalia.ui
 
+import app.obsi.core.youtube.Rating
 import app.obsi.core.ui.PrivateListRow
 import app.obsi.core.lock.PrivateMarks
 import app.obsi.core.ai.HighlightContext
@@ -308,6 +309,12 @@ fun VideoActionsSheet(
                 ListRow(Icons.Rounded.CheckCircle, if (v.done) "Mark as not done" else "Mark as done", if (v.done) scheme.primary else scheme.onSurface) {
                     act { app.toggleDone(videoId); onDismiss() }
                 }
+                RowDivider()
+                // Like, as on YouTube: it goes to your YouTube account and to Liked. The thumb fills when liked.
+                val rated = rememberRating(videoId)
+                ListRow(likeIcon(rated == Rating.LIKE), if (rated == Rating.LIKE) "Liked" else "Like", if (rated == Rating.LIKE) scheme.primary else scheme.onSurface) {
+                    app.likes.toggleLike(v.meta)
+                }
                 if (onHide != null) {
                     RowDivider()
                     ListRow(Icons.Rounded.VisibilityOff, "Hide from feed") { onHide(); onDismiss() }
@@ -377,6 +384,12 @@ fun VideoActionsSheet(
                     }
                     videoId in failed -> ListRow(Icons.Rounded.ErrorOutline, "Save audio again", subtitle = "The last try failed") { act { app.audio.saveAsync(videoId, v.meta.title) } }
                     else -> ListRow(Icons.Rounded.Download, "Save audio for offline") { act { app.audio.saveAsync(videoId, v.meta.title) } }
+                }
+                RowDivider()
+                // Dislike sits here, out of the way; Like is on the first page.
+                val rated = rememberRating(videoId)
+                ListRow(dislikeIcon(rated == Rating.DISLIKE), if (rated == Rating.DISLIKE) "Disliked" else "Dislike", if (rated == Rating.DISLIKE) scheme.primary else scheme.onSurface) {
+                    app.likes.toggleDislike(v.meta)
                 }
                 RowDivider()
                 ListRow(Icons.Rounded.Person, "Go to ${v.meta.uploader.ifBlank { "the channel" }}") { nav.openChannelOfVideo(videoId); onDismiss() }

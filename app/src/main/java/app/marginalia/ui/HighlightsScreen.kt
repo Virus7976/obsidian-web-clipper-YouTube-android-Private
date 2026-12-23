@@ -34,6 +34,8 @@ fun HighlightsScreen(onBack: () -> Unit) {
         emptyHint = "Hold a word in a transcript to highlight it. Everything you highlight or note shows up here.",
         // Export: the highlights as Markdown, PDF and more. A whole video (its file, transcript, .obsi) is in the reader's ⋮.
         canExport = true,
+        // Each card's Save and share: a clip of that moment (only its seconds download) and a .obsi file that opens there.
+        saveShare = { src, h -> VideoExport.highlightOptions(app, src.id, h) },
         // The transcript laid out as the reader lays it out, so the highlight's words are found in it.
         context = { src, h ->
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {

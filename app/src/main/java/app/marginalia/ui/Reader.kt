@@ -1,4 +1,13 @@
 package app.marginalia.ui
+import app.marginalia.player.NEEDS_SIGN_IN
+import app.marginalia.data.PlayerTricks
+import app.obsi.core.player.IntroLearn
+import app.obsi.core.player.PlayerKeys
+import app.obsi.core.player.ReadPlace
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import app.obsi.core.player.SponsorSkip
 import app.marginalia.data.SongWords
 import app.obsi.core.ui.HighlightNoteBar
@@ -179,6 +188,7 @@ import app.obsi.core.player.PlayerRules
 import app.obsi.core.player.PlayerState
 import app.obsi.core.player.PlaybackSheet
 import app.obsi.core.player.ReaderHeader
+import app.obsi.core.youtube.Rating
 import app.obsi.core.player.ReaderStage
 import app.obsi.core.player.StageTheme
 import app.obsi.core.player.rememberStageScheme
@@ -189,6 +199,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 
 private enum class Status { Loading, Ready, Failed }
 
@@ -220,6 +231,12 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     // "Marked as done" with Undo, from the quick button, the menu or the video sheet.
     DoneUndoHost(snackbar)
     QueueAddedHost(app.queue, snackbar)
+    // "You were signed out of YouTube", "Saved to Liked", the offer to send likes: with Sign in or Send.
+    AccountNotices(snackbar)
+    // Liked or disliked: the thumbs fill. Signed in, how you rated it on youtube.com shows too.
+    val rating = rememberRating(videoId)
+    val account by app.account.state.collectAsState()
+    LaunchedEffect(videoId, account.signedIn) { if (account.signedIn) app.likes.readStatus(video.meta) }
 
     // Read from the phone off the main thread: a long transcript is a big file.
     // Back from a channel or another page: the words are there at once, with no loading flash.
@@ -388,6 +405,10 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
 
     var tview by remember { mutableStateOf<TranscriptView?>(null) }
     LaunchedEffect(playerError) { if (playerError != null) app.updates.checkSoon() }
+    // Back from signing in with the video stuck on an error: try it again as the signed-in account.
+    val signIns by app.account.signIns.collectAsState()
+    val signInsAtOpen = remember(videoId) { signIns }
+    LaunchedEffect(signIns) { if (signIns > signInsAtOpen && playerError != null) app.player.retry() }
     // "Show the video" is a setting. Otherwise the reader is listen-only and has no picture.
     var videoAsked by remember(videoId) { mutableStateOf(false) }
     // Coming back to a video that already plays must not restart it just to show the picture.
@@ -399,6 +420,25 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             val song = app.player.soundOnly?.invoke(videoId) == true
             if (!alreadyPlaying && settings.pinPlayer && !song && !ps.value.videoOn) app.player.setVideo(true)
         }
+    }
+    // Back after a while, the video starts at the beginning of the sentence you were in, so you hear it whole.
+    // Never when it already plays, or when search asked for a place.
+    val awayMs = remember(videoId) { if (video.playedAt > 0) System.currentTimeMillis() - video.playedAt else 0L }
+    val resumeFrom = remember(videoId) { if (alreadyPlaying || app.pendingSeek.value?.first == videoId) -1.0 else video.resumeSec }
+    var resumePlaced by remember(videoId) { mutableStateOf(false) }
+    LaunchedEffect(videoId, doc) {
+        val d = doc ?: return@LaunchedEffect
+        if (resumePlaced) return@LaunchedEffect
+        resumePlaced = true
+        if (!PlayerTricks.sentenceResume.value || resumeFrom < 3) return@LaunchedEffect
+        val to = ReadPlace.resumeAt(d, resumeFrom, awayMs)
+        if (to >= resumeFrom - 0.3) return@LaunchedEffect
+        // A seek made before the stream is set up is lost, so wait for it (a few seconds at most).
+        kotlinx.coroutines.withTimeoutOrNull(12_000) {
+            androidx.compose.runtime.snapshotFlow { ps.value.loading }.first { !it }
+        }
+        val p = app.player.state.value
+        if (p.videoId == videoId && p.error == null && kotlin.math.abs(p.positionSec - resumeFrom) < 2.5) app.player.seekTo(to)
     }
     // Find in this video. Searches only this transcript, nothing else.
     var searching by remember(videoId) { mutableStateOf(false) }
@@ -509,6 +549,82 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         else -> null
     }
 
+    // ---------- keyboard and volume keys ----------
+    // YouTube's own keys on a tablet or a phone with a keyboard; ? lists them. They pause while you type.
+    var showKeys by remember { mutableStateOf(false) }
+    fun stepTo(sec: Double) {
+        seek(sec)
+        doc?.let { d -> d.wordAtTime(sec).takeIf { it >= 0 }?.let { tview?.scrollToWord(it) } }
+    }
+    fun flash(text: String) {
+        scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(text, duration = SnackbarDuration.Short) }
+    }
+    // H: the sentence being said now becomes a highlight, with its note bar and handles, as a hold would make it.
+    fun highlightNow() {
+        val d = doc
+        val tv = tview
+        val r = if (d == null) null else ReadPlace.sentence(d, d.wordAtTime(ps.value.positionSec))
+        if (d == null || tv == null || r == null) { flash("No words here yet."); return }
+        val next = Highlights.apply(video.highlights, d.words, d::plainText, r.first, r.last, settings.highlightColor, settings.highlightStyle)
+        app.library.edit(videoId) { it.copy(highlights = next) }
+        val made = next.firstOrNull { it.w0 == r.first && it.w1 == r.last } ?: next.firstOrNull { it.w0 <= r.first && it.w1 >= r.last }
+        editingId = made?.id
+        justMade = made?.id
+        if (made != null) tv.post { tv.startResize(made.id, made.w0..made.w1) }
+    }
+    val volumeKeysOn by PlayerTricks.volumeKeys.collectAsState()
+    ReaderKeys(
+        typing = { searching || noteFocused || fixing != null },
+        onKey = { k ->
+            val now = ps.value.positionSec
+            val dur = ps.value.durationSec
+            when (k.action) {
+                PlayerKeys.Action.PLAY_PAUSE -> app.player.toggle()
+                PlayerKeys.Action.BACK_10 -> app.player.skip(-10.0)
+                PlayerKeys.Action.FORWARD_10 -> app.player.skip(10.0)
+                PlayerKeys.Action.BACK_5 -> app.player.skip(-5.0)
+                PlayerKeys.Action.FORWARD_5 -> app.player.skip(5.0)
+                PlayerKeys.Action.SLOWER, PlayerKeys.Action.FASTER -> {
+                    val sp = PlayerKeys.stepSpeed(ps.value.speed, k.action == PlayerKeys.Action.FASTER)
+                    app.player.setSpeed(sp)
+                    flash(PlayerRules.speedText(sp))
+                }
+                PlayerKeys.Action.FULL_SCREEN -> if (ps.value.videoOn) { collapsed = false; stage.toggle() } else immersive = !immersive
+                PlayerKeys.Action.MUTE -> {
+                    val muted = app.player.exo.volume > 0f
+                    app.player.exo.volume = if (muted) 0f else 1f
+                    flash(if (muted) "Muted" else "Sound on")
+                }
+                PlayerKeys.Action.FIND -> searching = true
+                PlayerKeys.Action.TO_START -> stepTo(if (k.tenth >= 0) PlayerKeys.tenthAt(k.tenth, dur) else 0.0)
+                PlayerKeys.Action.TO_END -> if (dur > 3) stepTo(dur - 3)
+                PlayerKeys.Action.PREVIOUS_HIGHLIGHT -> PlayerRules.chapterStep(now, video.highlights.map { it.startSec }, -1)?.let(::stepTo) ?: flash("No highlight before this")
+                PlayerKeys.Action.NEXT_HIGHLIGHT -> PlayerRules.chapterStep(now, video.highlights.map { it.startSec }, 1, ahead = 1.0)?.let(::stepTo) ?: flash("No highlight after this")
+                PlayerKeys.Action.PREVIOUS_CHAPTER -> PlayerRules.chapterStep(now, video.chapters.map { it.start }, -1)?.let(::stepTo) ?: stepTo(0.0)
+                PlayerKeys.Action.NEXT_CHAPTER -> PlayerRules.chapterStep(now, video.chapters.map { it.start }, 1)?.let(::stepTo) ?: flash("No chapter after this")
+                PlayerKeys.Action.HIGHLIGHT_NOW -> highlightNow()
+                PlayerKeys.Action.NEXT_VIDEO -> if (!app.player.skipToNext()) flash("Nothing next in the queue")
+                PlayerKeys.Action.BACK_TO_NOW -> backTo?.go?.invoke() ?: run { if (activeWord >= 0) { tview?.resync(activeWord); away = false } }
+                PlayerKeys.Action.SHOW_KEYS -> showKeys = true
+                PlayerKeys.Action.ESCAPE -> when {
+                    searching -> searching = false
+                    fixing != null -> fixing = null
+                    editingId != null -> editingId = null
+                    immersive -> immersive = false
+                    stage.full -> stage.back()
+                    else -> return@ReaderKeys false
+                }
+            }
+            true
+        },
+        // Settings > Shortcuts and skips: in a video with highlights, volume down goes to the next one, up to the one before.
+        volumeStep = if (volumeKeysOn && video.highlights.isNotEmpty() && !noteFocused && !searching) ({ dir ->
+            val marks = video.highlights.map { it.startSec }
+            PlayerRules.chapterStep(ps.value.positionSec, marks, dir, ahead = if (dir > 0) 1.0 else 0.5)?.let(::stepTo)
+            true
+        }) else null,
+    )
+
     // The pills bar: in the reader, and under the transcript in upright full screen.
     val barShown = !headerHidden && !immersive && editingId == null && (!stage.full || stage.textBelow)
     StageTheme(stage) { Box(Modifier.fillMaxSize()) {
@@ -522,7 +638,23 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 val s = skippedPart ?: return@LaunchedEffect
                 if (s.id != videoId || System.currentTimeMillis() - s.at > 5_000) { app.player.skipSeen(s); return@LaunchedEffect }
                 val r = snackbar.showSnackbar(SponsorSkip.notice(s.part.kind), actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.player.undoSkip(s) else app.player.skipSeen(s)
+                if (r != androidx.compose.material3.SnackbarResult.ActionPerformed) { app.player.skipSeen(s); return@LaunchedEffect }
+                app.player.undoSkip(s)
+                // A learned intro played anyway: twice, and the channel's intros clearly changed, so it stops.
+                if (s.part.kind == IntroLearn.KIND) {
+                    val ch = video.meta.uploader
+                    PlayerTricks.introUndone(scope, ch)?.let { rule ->
+                        scope.undoNotice(snackbar, "Stopped skipping the intro on $ch") { PlayerTricks.restore(scope, rule.copy(undos = 0)) }
+                    }
+                }
+            }
+            // You jumped past the start of two videos from this channel to about the same place: offer to do it for you.
+            val introOffer by PlayerTricks.offer.collectAsState()
+            LaunchedEffect(introOffer) {
+                val o = introOffer ?: return@LaunchedEffect
+                if (!o.channel.equals(video.meta.uploader, ignoreCase = true)) return@LaunchedEffect
+                val r = snackbar.showSnackbar("Skip the first ${IntroLearn.time(o.sec)} of ${o.channel} videos?", actionLabel = "Skip", duration = SnackbarDuration.Long)
+                if (r == SnackbarResult.ActionPerformed) PlayerTricks.accept(scope, o) else PlayerTricks.dismiss(scope, o)
             }
             if (!immersive) ReaderHeader(
                 title = video.meta.title, author = video.meta.author, thumb = video.meta.thumb, ps = ps, host = app.player,
@@ -551,6 +683,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                         enabled = watching || !ps.value.noPicture,
                     ) { menu = false; app.player.setVideo(!watching) },
                     QuickAction("done", "Done", Icons.Rounded.TaskAlt, on = video.done) { app.toggleDone(videoId) },
+                    QuickAction("like", if (rating == Rating.LIKE) "Liked" else "Like", likeIcon(rating == Rating.LIKE), on = rating == Rating.LIKE) { app.likes.toggleLike(video.meta) },
+                    QuickAction("dislike", if (rating == Rating.DISLIKE) "Disliked" else "Dislike", dislikeIcon(rating == Rating.DISLIKE), on = rating == Rating.DISLIKE) { app.likes.toggleDislike(video.meta) },
                     QuickAction("note", "Note", Icons.Rounded.Sell) { menu = false; showActions = true },
                     QuickAction("about", "About", Icons.Outlined.Description) { menu = false; showAbout = true },
                     QuickAction("youtube", "YouTube", Icons.Rounded.OpenInNew) { menu = false; openInYouTube(ctx, videoId, ps.value.positionSec) },
@@ -581,6 +715,19 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     leadingIcon = { Icon(Icons.Rounded.TaskAlt, null) },
                     trailingIcon = { if (video.done) Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
                     onClick = { app.toggleDone(videoId) },
+                )
+                // Like and Dislike, like YouTube's: the thumb fills when it is on. They go to your YouTube account.
+                // Picked as quick buttons, they sit at the top instead.
+                val quickNow = settings.quickButtons ?: listOf("find", "follow", "text", "listen")
+                if ("like" !in quickNow) MenuItem(
+                    text = { Text(if (rating == Rating.LIKE) "Liked" else "Like") },
+                    leadingIcon = { Icon(likeIcon(rating == Rating.LIKE), null, tint = if (rating == Rating.LIKE) scheme.primary else androidx.compose.material3.LocalContentColor.current) },
+                    onClick = { app.likes.toggleLike(video.meta) },
+                )
+                if ("dislike" !in quickNow) MenuItem(
+                    text = { Text(if (rating == Rating.DISLIKE) "Disliked" else "Dislike") },
+                    leadingIcon = { Icon(dislikeIcon(rating == Rating.DISLIKE), null, tint = if (rating == Rating.DISLIKE) scheme.primary else androidx.compose.material3.LocalContentColor.current) },
+                    onClick = { app.likes.toggleDislike(video.meta) },
                 )
                 ContextMenuItem(video.meta.id, video.highlights.any { it.text.isNotBlank() }) { menu = false }
                 ColourGuideMenuItem { menu = false }
@@ -617,6 +764,28 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     text = { Text("Comments") },
                     leadingIcon = { Icon(Icons.Rounded.ChatBubbleOutline, null) },
                     onClick = { menu = false; showComments = true },
+                )
+                // Only once you said yes to skipping this channel's intro: tap to stop, with Undo.
+                val introBook by PlayerTricks.book.collectAsState()
+                val channelName = video.meta.uploader
+                IntroLearn.ruleFor(introBook, channelName)?.let { rule ->
+                    MenuItem(
+                        text = { Text("Skips the first ${IntroLearn.time(rule.sec)}") },
+                        leadingIcon = { Icon(Icons.Rounded.SkipNext, null) },
+                        trailingIcon = { Icon(Icons.Rounded.Check, "On", tint = scheme.primary) },
+                        onClick = {
+                            menu = false
+                            PlayerTricks.remove(scope, channelName)
+                            scope.undoNotice(snackbar, "Stopped skipping the intro on $channelName") { PlayerTricks.restore(scope, rule) }
+                        },
+                    )
+                }
+                // Only with a keyboard plugged in or paired.
+                if (hasKeyboard()) MenuItem(
+                    text = { Text("Keyboard shortcuts") },
+                    leadingIcon = { Icon(Icons.Rounded.Keyboard, null) },
+                    trailingIcon = { Text("?", color = dim) },
+                    onClick = { menu = false; showKeys = true },
                 )
                 Group()
                 MenuItem(
@@ -657,6 +826,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 if (!immersive) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(e, color = scheme.error, style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // A video YouTube plays only to signed-in people: sign in here, and it plays when you come back.
+                        if (e.contains(NEEDS_SIGN_IN) && !account.signedIn) RowAction("Sign in", { app.account.openSignIn.value = true })
                         RowAction("Try again", { app.player.retry() })
                         RowAction("Open in YouTube", { openInYouTube(ctx, video.meta.id, ps.value.positionSec) })
                     }
@@ -937,6 +1108,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     if (showExport) VideoExportSheet(video, onDismiss = { showExport = false }, transcript = transcript,
         atSec = if (ps.value.videoId == videoId) ps.value.positionSec else video.positionSec)
     if (showPlayback) PlaybackSheet(app.player, onDismiss = { showPlayback = false })
+    if (showKeys) ShortcutsSheet(onDismiss = { showKeys = false })
     fixing?.let { (a, b, words) ->
         EditWordsDialog(words, onDismiss = { fixing = null }, onSave = { new ->
             fixing = null

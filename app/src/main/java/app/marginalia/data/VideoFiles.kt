@@ -3,6 +3,7 @@ package app.marginalia.data
 import app.obsi.core.data.AppSettings
 import app.obsi.core.export.ChunkDownload
 import app.obsi.core.export.MediaJoin
+import app.obsi.core.export.RangeClip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -24,6 +25,8 @@ import java.util.concurrent.TimeUnit
  * One file YouTube offers for a video: picture and sound together (muxed), picture only, or sound only.
  * [mime] is the full type as listed (`video/mp4; codecs="avc1.4d401f"`), [codec] the first codec name in it.
  * [bytes] is its size once known, [bitrate] bits a second. [original] is false for a dubbed sound track.
+ * [initEnd], [indexStart] and [indexEnd] say where its header and segment index are (DASH streams only): with them a
+ * clip downloads only the seconds it needs ([RangeClip]).
  */
 data class MediaFile(
     val itag: Int,
@@ -36,7 +39,13 @@ data class MediaFile(
     val bitrate: Long = 0,
     val bytes: Long? = null,
     val original: Boolean = true,
+    val initEnd: Long? = null,
+    val indexStart: Long? = null,
+    val indexEnd: Long? = null,
 ) {
+    /** Where its index is, when YouTube said and it makes sense. */
+    val index: RangeClip.Index? get() = RangeClip.Index.of(initEnd, indexStart, indexEnd)
+
     /** The name [MediaJoin.container] reads: the codec when known, else the type. */
     val kind: String get() = codec.ifBlank { mime }
 
@@ -69,11 +78,16 @@ data class MediaPicks(
     val m4a: MediaFile?,
     /** The best Opus sound, in a WebM file as YouTube serves it. */
     val opus: MediaFile?,
+    /**
+     * What clips are cut from: an H.264 picture near [CLIP_HEIGHT] and the M4A sound, both with an index, so a clip
+     * downloads only its own seconds. Null when YouTube gave no index.
+     */
+    val clip: MediaQuality? = null,
 ) {
     val isEmpty: Boolean get() = muxed == null && qualities.isEmpty() && m4a == null && opus == null
 
     /** Every file the rows use, to check and size them. */
-    val files: List<MediaFile> get() = (listOfNotNull(muxed?.video, m4a, opus) + qualities.flatMap { listOfNotNull(it.video, it.audio) }).distinctBy { it.url }
+    val files: List<MediaFile> get() = (listOfNotNull(muxed?.video, m4a, opus, clip?.video) + qualities.flatMap { listOfNotNull(it.video, it.audio) }).distinctBy { it.url }
 
     /** The picks with only the files in [ok], sized from it. A row whose file does not work is left out. */
     fun keep(ok: Map<String, Long>): MediaPicks {
@@ -84,12 +98,15 @@ data class MediaPicks(
             val a = audio.sized() ?: return null
             return copy(video = v, audio = a)
         }
-        return MediaPicks(muxed?.sized(), qualities.mapNotNull { it.sized() }, m4a?.sized(), opus?.sized())
+        return MediaPicks(muxed?.sized(), qualities.mapNotNull { it.sized() }, m4a?.sized(), opus?.sized(), clip?.sized())
     }
 
     companion object {
         /** The heights offered, when YouTube has them. */
         val HEIGHTS = listOf(360, 720, 1080)
+
+        /** The picture height clips aim for: sharp on a phone, a few megabytes for a short clip. */
+        const val CLIP_HEIGHT = 720
 
         /**
          * Picks what to offer from a video's [files]. Sound: the original track (a dub only when there is no
@@ -118,7 +135,17 @@ data class MediaPicks(
                     MediaJoin.container(v.kind, sound.kind, sdk)?.let { c -> MediaQuality(h, v, sound, c) }
                 }
             }
-            return MediaPicks(muxed, qualities, m4a, opus)
+            // Clips: the sharpest H.264 picture up to CLIP_HEIGHT (else the smallest above it) with an index, and the
+            // M4A sound with one. Then a clip downloads its own seconds and nothing more.
+            val clip = m4a?.takeIf { it.index != null }?.let { sound ->
+                val ok = pictures.filter {
+                    it.index != null && it.height > 0 && !isAv1(it.kind) && MediaJoin.container(it.kind, sound.kind, sdk) == MediaJoin.Container.Mp4
+                }
+                val v = ok.filter { it.height <= CLIP_HEIGHT }.maxWithOrNull(compareBy<MediaFile>({ it.height }, { it.bitrate }))
+                    ?: ok.minWithOrNull(compareBy<MediaFile>({ it.height }, { -it.bitrate }))
+                v?.let { MediaQuality(it.height, it, sound, MediaJoin.Container.Mp4) }
+            }
+            return MediaPicks(muxed, qualities, m4a, opus, clip)
         }
 
         private fun isAv1(kind: String) = kind.lowercase().let { "av01" in it || it == "av1" }
@@ -205,11 +232,14 @@ class VideoFiles(private val yt: YouTube, private val settings: () -> AppSetting
         }
     }
 
-    private suspend fun list(id: String, source: String): List<MediaFile> =
-        if (source == "newpipe") fromNewPipe(id) else fromClient(id, source)
+    private suspend fun list(id: String, source: String): List<MediaFile> = when (source) {
+        "newpipe" -> fromNewPipe(id)
+        // Last: a video YouTube gives only to signed-in people, asked as the account (nothing when signed out).
+        "signedin" -> yt.signedInPlayer(id)?.let(::files).orEmpty()
+        else -> files(yt.playerResponse(id, source))
+    }
 
-    private suspend fun fromClient(id: String, client: String): List<MediaFile> {
-        val resp = yt.playerResponse(id, client)
+    private fun files(resp: JsonObject): List<MediaFile> {
         val sd = resp["streamingData"] as? JsonObject ?: return emptyList()
         val adaptive = (sd["adaptiveFormats"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         val muxed = (sd["formats"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
@@ -218,11 +248,14 @@ class VideoFiles(private val yt: YouTube, private val settings: () -> AppSetting
             val mime = o.str("mimeType") ?: return null
             val video = both || mime.startsWith("video/")
             val audio = both || mime.startsWith("audio/")
+            val init = o["initRange"] as? JsonObject
+            val index = o["indexRange"] as? JsonObject
             return MediaFile(
                 itag = o.num("itag")?.toInt() ?: 0, url = url, mime = mime, codec = codecOf(mime),
                 height = o.num("height")?.toInt() ?: 0, hasVideo = video, hasAudio = audio,
                 bitrate = o.num("bitrate")?.toLong() ?: 0L, bytes = o.str("contentLength")?.toLongOrNull(),
                 original = !audio || both || originalTrack(o),
+                initEnd = init?.str("end")?.toLongOrNull(), indexStart = index?.str("start")?.toLongOrNull(), indexEnd = index?.str("end")?.toLongOrNull(),
             )
         }
         return adaptive.mapNotNull { file(it, false) } + muxed.mapNotNull { file(it, true) }
@@ -237,12 +270,14 @@ class VideoFiles(private val yt: YouTube, private val settings: () -> AppSetting
                 itag = a.itag, url = a.content, mime = a.format?.mimeType ?: "audio/mp4", codec = a.codec.orEmpty(),
                 hasVideo = false, hasAudio = true, bitrate = a.averageBitrate.toLong() * 1000,
                 original = a.audioTrackType == null || a.audioTrackType == org.schabi.newpipe.extractor.stream.AudioTrackType.ORIGINAL,
+                initEnd = a.initEnd.toLong(), indexStart = a.indexStart.toLong(), indexEnd = a.indexEnd.toLong(),
             )
         }
         info.videoOnlyStreams.filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }.forEach { v ->
             out += MediaFile(
                 itag = v.itag, url = v.content, mime = v.format?.mimeType ?: "video/mp4", codec = v.codec.orEmpty(),
                 height = v.height, hasVideo = true, hasAudio = false,
+                initEnd = v.initEnd.toLong(), indexStart = v.indexStart.toLong(), indexEnd = v.indexEnd.toLong(),
             )
         }
         info.videoStreams.filter { !it.isVideoOnly && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }.forEach { v ->
@@ -266,7 +301,7 @@ class VideoFiles(private val yt: YouTube, private val settings: () -> AppSetting
 
     companion object {
         /** The sources, in the order asked. */
-        val SOURCES = listOf("newpipe", "ANDROID_VR", "ANDROID", "IOS")
+        val SOURCES = listOf("newpipe", "ANDROID_VR", "ANDROID", "IOS", "signedin")
 
         private const val KEEP_MS = 4L * 60 * 60 * 1000
 

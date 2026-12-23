@@ -84,14 +84,27 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import app.obsi.core.search.HintKey
+import app.obsi.core.search.SearchHints
+import app.obsi.core.search.SearchHistory
+import app.obsi.core.search.SearchOpen
+import app.obsi.core.search.Words
+import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.Subject
+import androidx.compose.material.icons.rounded.PlayCircle
 
 /**
  * One search box for everything you saved, like Obsidian's Omnisearch. It finds videos, the words you
  * highlighted, your timed notes, playlists and channels. Type `#` to look only at tags.
  * A highlight opens the reader at the place it came from.
+ *
+ * Filters stay hidden until a colon is typed (`by:`, `tag:`, `is:new`, `after:7d`, `>20m`, see [LibrarySearch]);
+ * then a row of hints unfolds under the box. The keyboard's search key opens the top result. With the box empty:
+ * recent searches and what you opened from search lately, each one swipe from gone (with Undo).
+ * [startWith] opens it with words already in, like the last search (hold the search button).
  */
 @Composable
-fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) {
+fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, startWith: String = "") {
     val app = LocalApp.current
     val nav = LocalNav.current
     val settings by app.settings.state.collectAsState()
@@ -100,8 +113,24 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
     val playlists = app.playlists.all.collectAsState().value.notPrivatePlaylists()
     val channels = app.subscriptions.all.collectAsState().value.notPrivate("channel") { it.url }
     val scheme = MaterialTheme.colorScheme
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(startWith) }
     var filter by remember { mutableStateOf<HitKind?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val savedOpens by SearchHistory.opens.collectAsState()
+    val opens = savedOpens ?: SearchHistory.load(ctx)
+    val undo = rememberSearchUndo()
+    // What the filters can be, from your own library: channels and tags you use most come first.
+    val hintKeys = remember(videos) {
+        SearchHints.standard(
+            byLabel = "Channel",
+            byValues = SearchHints.byCount(videos.map { it.meta.channel.ifBlank { it.meta.author } }),
+            tags = SearchHints.byCount(videos.flatMap { it.tags + it.category }),
+            inValues = listOf("videos", "highlights", "text", "playlists", "channels"),
+        )
+    }
+    val sq = remember(query) { LibrarySearch.query(query) }
+    /** The words without the filters, for the searches that know no filters (full text, meaning, other apps). */
+    val words = sq.text.trim()
     /** Hold on a video's row opens its actions, like everywhere. */
     var actionsFor by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
@@ -115,8 +144,9 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
         delay(200)
         value = withContext(Dispatchers.Default) {
             val titled = videos.associateBy { it.meta.id }
-            // Inside the full text: the phrase as you typed it.
-            val inside = runCatching { val job = coroutineContext[kotlinx.coroutines.Job]; app.textIndex.search(query, videos.map { TextIndex.Item(it.meta.id, false) }, alive = { job?.isActive != false }) }.getOrDefault(emptyList()).mapNotNull { f ->
+            // Inside the full text: the phrase as you typed it, in the videos the filters leave.
+            val inText = words.removePrefix("#").isNotBlank() && !words.startsWith("#") && sq.inOk("text")
+            val inside = if (!inText) emptyList<Hit>() else runCatching { val job = coroutineContext[kotlinx.coroutines.Job]; app.textIndex.search(words, LibrarySearch.pool(query, videos).map { TextIndex.Item(it.meta.id, false) }, alive = { job?.isActive != false }) }.getOrDefault(emptyList()).mapNotNull { f ->
                 val v = titled[f.id] ?: return@mapNotNull null
                 Hit(
                     HitKind.Text, v.meta.title, YouTube.formatTime(f.at), snippet = f.snippet,
@@ -127,12 +157,13 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
         }
     }
     // The other Obsi apps answer too, so one search finds everything.
-    val others = rememberOtherHits(query)
+    val others = rememberOtherHits(if (sq.hasFilters) "" else words)
     val counts = all.groupingBy { it.kind }.eachCount()
     val shown = if (filter == null || counts[filter] == null) all else all.filter { it.kind == filter }
 
     fun open(h: Hit) {
-        if (query.isNotBlank()) app.settings.update { it.copy(recentSearches = (listOf(query.trim()) + it.recentSearches).distinct().take(12)) }
+        if (query.isNotBlank()) app.settings.update { it.copy(recentSearches = SearchHistory.addSearch(it.recentSearches, query)) }
+        SearchHistory.opened(ctx, SearchOpen(h.kind.name, h.videoId.ifEmpty { h.ref }, h.title, h.snippet?.takeIf { h.kind == HitKind.Highlight || h.kind == HitKind.Text }?.let { Words.clip(it.removePrefix("…"), 80) } ?: h.subtitle, h.sec, h.id))
         when (h.kind) {
             HitKind.Video -> nav.openVideo(h.videoId)
             HitKind.Highlight, HitKind.Text -> {
@@ -149,7 +180,12 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
 
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
-            SearchField(query, { query = it; filter = null }, "Search videos, highlights, notes", Modifier.focusRequester(focus))
+            SearchField(
+                query, { query = it; filter = null }, "Search videos, highlights, notes", Modifier.focusRequester(focus),
+                filterKeys = LibrarySearch.KEYS,
+                onGo = { shown.firstOrNull()?.let { open(it) } },
+            )
+            SearchHintRow(query, hintKeys, { query = it; filter = null })
 
             if (query.isNotBlank() && counts.size > 1) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -167,14 +203,39 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
                 EmptyState(
                     recent = settings.recentSearches,
                     onRecent = { query = it },
-                    onClearRecent = { app.settings.update { s -> s.copy(recentSearches = emptyList()) } },
+                    onFill = { query = "$it " },
+                    onForget = { r ->
+                        val before = app.settings.state.value.recentSearches
+                        app.settings.update { s -> s.copy(recentSearches = s.recentSearches.filter { it != r }) }
+                        val back: () -> Unit = { app.settings.update { s -> s.copy(recentSearches = before) } }
+                        back
+                    },
+                    onClearRecent = {
+                        val before = app.settings.state.value.recentSearches
+                        app.settings.update { s -> s.copy(recentSearches = emptyList()) }
+                        val back: () -> Unit = { app.settings.update { s -> s.copy(recentSearches = before) } }
+                        back
+                    },
+                    opens = opens.filter { o -> o.kind != HitKind.Video.name || videos.any { it.meta.id == o.ref } },
+                    onOpenRecent = { o -> HitKind.entries.firstOrNull { it.name == o.kind }?.let { k -> open(Hit(k, o.title, o.subtitle, videoId = if (k == HitKind.Playlist || k == HitKind.Channel) "" else o.ref, sec = o.sec, ref = o.ref, id = o.id)) } },
+                    onForgetOpen = { o ->
+                        val at = opens.indexOfFirst { it.key == o.key }
+                        SearchHistory.forget(ctx, o)
+                        val back: () -> Unit = { SearchHistory.restore(ctx, o, at) }
+                        back
+                    },
+                    undo = undo,
                     videosWithHighlights = videos,
                     onOpen = ::open,
                     onHold = { actionsFor = it },
                 )
-            } else if (shown.isEmpty() && others.isEmpty() && !Meaning.offered(query) && !Dictionary.isWord(query)) {
+            } else if (shown.isEmpty() && others.isEmpty() && (sq.hasFilters || (!Meaning.offered(words) && !Dictionary.isWord(words)))) {
                 Text(
-                    "Nothing matches \"${query.trim()}\". Try fewer letters, or a word from the note.",
+                    when {
+                        sq.badDates.isNotEmpty() -> "\"${sq.badDates.first().value}\" is not a date this can read. Try 2024-03, 7d or month."
+                        sq.hasFilters -> "Nothing matches \"${query.trim()}\". Take a filter off, or try fewer letters."
+                        else -> "Nothing matches \"${query.trim()}\". Try fewer letters, or a word from the note."
+                    },
                     Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
                 )
             } else {
@@ -183,15 +244,15 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit) 
                 // the list holds on to the old first result, and the rows that come in above it stay out of sight.
                 LaunchedEffect(query, filter) { list.scrollToItem(0) }
                 LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(vertical = 8.dp)) {
-                    // One quiet row finds your highlights by meaning, not only by their words.
-                    findByMeaning(query)
+                    // One quiet row finds your highlights by meaning, not only by their words. Not for a filtered search.
+                    if (!sq.hasFilters) findByMeaning(words)
                     // One row looks the words up in the dictionary, spelled however.
-                    lookUpWord(query)
+                    if (!sq.hasFilters) lookUpWord(words)
                     // Keys must never repeat, or the list crashes: the same word twice in one caption line is two hits.
                     items(shown.distinctBy { it.key }, key = { it.key }) { h ->
                         HitRow(h, onLongClick = h.videoId.takeIf { it.isNotEmpty() }?.let { id -> { actionsFor = id } }) { open(h) }
                     }
-                    otherAppsResults(others, query)
+                    otherAppsResults(others, words)
                 }
             }
         }
@@ -211,7 +272,13 @@ private fun kindLabel(k: HitKind) = when (k) {
 private fun EmptyState(
     recent: List<String>,
     onRecent: (String) -> Unit,
-    onClearRecent: () -> Unit,
+    onFill: (String) -> Unit,
+    onForget: (String) -> (() -> Unit),
+    onClearRecent: () -> (() -> Unit),
+    opens: List<SearchOpen>,
+    onOpenRecent: (SearchOpen) -> Unit,
+    onForgetOpen: (SearchOpen) -> (() -> Unit),
+    undo: SearchUndo,
     videosWithHighlights: List<app.marginalia.data.SavedVideo>,
     onOpen: (Hit) -> Unit,
     onHold: (String) -> Unit,
@@ -230,19 +297,19 @@ private fun EmptyState(
             }
     }
     LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
-        if (recent.isNotEmpty()) {
-            item("rh") {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Recent", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onClearRecent) { Text("Clear") }
+        recentSearches(recent, undo, onSearch = onRecent, onFill = onFill, onForget = onForget, onClear = onClearRecent)
+        recentOpens(
+            opens, undo, onOpen = onOpenRecent, onForget = onForgetOpen,
+            icon = { o ->
+                when (o.kind) {
+                    HitKind.Highlight.name -> Icons.Rounded.FormatQuote
+                    HitKind.Text.name -> Icons.Rounded.Subject
+                    HitKind.Playlist.name -> Icons.Rounded.QueueMusic
+                    HitKind.Channel.name -> Icons.Rounded.Person
+                    else -> Icons.Rounded.PlayCircle
                 }
-            }
-            item("rc") {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(recent, key = { "r$it" }) { r -> FilterChip(selected = false, onClick = { onRecent(r) }, label = { Text(r, maxLines = 1) }) }
-                }
-            }
-        }
+            },
+        )
         if (latest.isNotEmpty()) {
             item("lh") {
                 Text(
@@ -251,10 +318,10 @@ private fun EmptyState(
                 )
             }
             items(latest.distinctBy { it.key }, key = { "l" + it.key }) { h -> HitRow(h, onLongClick = { onHold(h.videoId) }) { onOpen(h) } }
-        } else if (recent.isEmpty()) {
+        } else if (recent.isEmpty() && opens.isEmpty()) {
             item("none") {
                 Text(
-                    "Type a few letters of a title, a channel, or a phrase you highlighted. Use # to look only at tags.",
+                    "Type a few letters of a title, a channel, or a phrase you highlighted. Use # to look only at tags, or a colon for filters like by: and is:new.",
                     Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
                 )
             }

@@ -18,6 +18,7 @@ import android.app.Application
 import app.marginalia.data.AudioCache
 import app.marginalia.data.ChannelSource
 import app.marginalia.data.Library
+import app.marginalia.data.PlayerTricks
 import app.obsi.core.data.PlayQueue
 import app.obsi.core.data.Playlists
 import app.obsi.core.data.SettingsStore
@@ -61,6 +62,23 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         private set
     lateinit var audio: AudioCache
         private set
+
+    /** The person's own YouTube account, signed in on YouTube's page (Settings › YouTube account). */
+    val account: app.obsi.core.youtube.YouTubeAccount by lazy { app.obsi.core.youtube.YouTubeAccount.get(this) }
+
+    /** Likes and dislikes, sent to the YouTube account, and the Liked list. */
+    lateinit var likes: app.marginalia.data.Likes
+        private set
+
+    /** The media card's Like: the thumb fills when what plays is liked. */
+    override val likeButton = object : app.obsi.core.player.LikeButton {
+        override fun liked(id: String) = likes.rating(id) == app.obsi.core.youtube.Rating.LIKE
+        override fun toggle(id: String) {
+            val meta = library.get(id)?.meta ?: app.marginalia.data.VideoMeta(id = id, title = player.state.value.title, author = "")
+            likes.toggleLike(meta)
+        }
+        override val changes: kotlinx.coroutines.flow.Flow<Any?> get() = likes.state
+    }
 
     /**
      * Skip sponsors: the parts of each video that viewers marked (SponsorBlock), kept on the phone so a video
@@ -172,6 +190,15 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         playlists = Playlists(this)
         queue = PlayQueue(settings)
         youtube = YouTube { settings.value }
+        youtube.account = account
+        likes = app.marginalia.data.Likes(java.io.File(filesDir, "likes.json"), account, appScope)
+        // A session that ended says so once; a signed-in one is checked quietly now and then. Likes that could not
+        // go out last time go now, and the account's Liked list is read again when it is old.
+        account.checkSoon(appScope)
+        likes.flushSoon(5_000)
+        appScope.launch { kotlinx.coroutines.delay(8_000); likes.pull() }
+        appScope.launch { account.signIns.collect { n -> if (n > 0) likes.afterSignIn() } }
+        appScope.launch { account.switched.collect { likes.onAccountSwitched(); likes.afterSignIn() } }
         subscriptions = app.marginalia.data.Subscriptions(this)
         // The same library on every device, through files in the vault.
         app.obsi.core.share.DeviceSync.add(app.obsi.core.share.DeviceSync.Collection("playlists", app.obsi.core.data.Playlist.serializer(), { it.id }, { playlists.all.value }, { playlists.replaceAll(it) }, playlists.all))
@@ -294,7 +321,9 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         }
         player = PlayerHost(this, app.marginalia.player.YouTubeSource(this, finder, { audio }, { settings.value }), { settings.value })
         player.artworkFor = { id -> "https://i.ytimg.com/vi/$id/hqdefault.jpg" }
-        player.skipLookup = { id -> skipParts.get(id) }
+        // Sponsor parts, and the channel's intro when you said yes to skipping it. See PlayerTricks.
+        player.skipLookup = { id -> PlayerTricks.withIntro(this, id, runCatching { skipParts.get(id) }.getOrDefault(emptyList())) }
+        PlayerTricks.start(this)
         // A private video says "Private" on the notification and the Now playing widget, and skips the lock screen player.
         player.isPrivate = { id -> app.obsi.core.lock.PrivateMarks.isPrivate("video", id) }
         // Songs start as sound only: the picture costs about five times the battery. Tap Watch to see it.
