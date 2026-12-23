@@ -4,6 +4,7 @@ import app.marginalia.data.SubsImport
 import app.marginalia.data.Channel
 
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Subscriptions
 import app.obsi.core.data.HttpWords
 import app.obsi.core.*
 import app.obsi.core.data.*

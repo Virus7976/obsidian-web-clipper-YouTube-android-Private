@@ -60,6 +60,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
     lateinit var feed: app.marginalia.data.FeedStore
         private set
     lateinit var audio: AudioCache
+        private set
 
     /**
      * Skip sponsors: the parts of each video that viewers marked (SponsorBlock), kept on the phone so a video
@@ -76,7 +77,6 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
             }
         })
     }
-        private set
     lateinit var reviews: app.marginalia.data.Reviews
         private set
 
