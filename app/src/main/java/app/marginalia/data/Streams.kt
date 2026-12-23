@@ -104,7 +104,15 @@ class StreamFinder(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, Streams>>) = size > 30
     }
 
+    /**
+     * Why YouTube itself last refused a video, in its own words ("Sign in to confirm you're not a bot"), or null.
+     * When no source plays, this says why better than "check your connection".
+     */
+    @Volatile var lastRefusal: String? = null
+        private set
+
     fun candidates(id: String): Flow<Streams> = channelFlow {
+        lastRefusal = null
         val known = synchronized(recent) { recent[id] }
         if (known != null && System.currentTimeMillis() - known.first < KEEP_LINKS_MS) {
             // If it fails, the player asks for the next one, and the normal lookup below runs.
@@ -168,6 +176,8 @@ class StreamFinder(
 
     private suspend fun fromClient(id: String, client: String): Streams? {
         val resp = yt.playerResponse(id, client)
+        val play = resp["playabilityStatus"] as? JsonObject
+        if (play != null && play.str("status") != "OK") play.str("reason")?.let { lastRefusal = it }
         val sd = resp["streamingData"] as? JsonObject ?: return null
         val adaptive = sd["adaptiveFormats"] as? JsonArray ?: JsonArray(emptyList())
         val muxed = sd["formats"] as? JsonArray ?: JsonArray(emptyList())
@@ -198,7 +208,12 @@ class StreamFinder(
     private fun fromNewPipe(id: String): Streams? {
         NewPipeBridge.ensureInit(http)
         // The links only. The full page info also reads related videos and more, which costs seconds.
-        val info = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$id").apply { fetchPage() }
+        val info = try {
+            ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$id").apply { fetchPage() }
+        } catch (e: Exception) {
+            e.message?.takeIf { it.isNotBlank() }?.let { if (lastRefusal == null) lastRefusal = it }
+            throw e
+        }
         val audio = info.audioStreams
             .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl }
             .sortedWith(compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> {

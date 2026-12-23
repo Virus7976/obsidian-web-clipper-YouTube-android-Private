@@ -35,7 +35,22 @@ class YouTubeSource(
     /** A link YouTube refused stays refused. Asking again only adds seconds before the next source. */
     override val refusalIsFinal = true
 
-    override val noSourceText = "No source would play this video. Check your connection, then try again."
+    override val noSourceText: String
+        get() = noSourceText(finder.lastRefusal)
 
     override fun allFailedText(why: String) = "Every source failed ($why). Try again in a minute."
+}
+
+/** What to say when no source plays, from why YouTube refused (its own words), if it said. */
+internal fun noSourceText(refusal: String?): String {
+    val r = refusal?.trim().orEmpty()
+    return when {
+        r.contains("not a bot", ignoreCase = true) ->
+            "YouTube wanted to check that you are not a bot, so it would not play this video now. Try again in a few minutes, or open it in YouTube."
+        r.contains("your age", ignoreCase = true) || r.contains("age-restricted", ignoreCase = true) -> "YouTube plays this video only to signed-in adults. Open it in YouTube."
+        r.contains("private", ignoreCase = true) -> "This video is private."
+        r.contains("country", ignoreCase = true) || r.contains("not available", ignoreCase = true) -> "YouTube says this video is not available here."
+        r.isNotEmpty() -> "YouTube would not play this video: ${r.trimEnd('.')}."
+        else -> "No source would play this video. Check your connection, then try again."
+    }
 }
