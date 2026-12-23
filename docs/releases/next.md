@@ -33,3 +33,4 @@
 - Share a video or audio file to ObsiTube and it opens in ObsiLearn, which plays files.
 - Paste a web page, podcast or file link into Add and it opens in ObsiRead or ObsiLearn, instead of "That is not a YouTube link".
 - A shared podcast link opens in ObsiLearn and follows the show.
+- Speed and sleep timer sheet: new switch "Skip quiet parts". It jumps over pauses, stays on until you turn it off, and is kept on this phone.
