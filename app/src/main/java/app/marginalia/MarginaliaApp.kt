@@ -553,6 +553,18 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         return was
     }
 
+    /**
+     * Takes [id] off the queue. Gives back the queue before, for Undo with queue.replace. A video kept only for
+     * the queue stays while Undo is offered, so Undo brings it back whole.
+     */
+    fun removeFromQueue(id: String, undoMs: Long = 10_000): List<String> {
+        val was = queue.ids.value
+        keepQueuedUntil = System.currentTimeMillis() + undoMs
+        queue.remove(id)
+        appScope.launch(kotlinx.coroutines.Dispatchers.Main) { kotlinx.coroutines.delay(undoMs + 500); dropUnusedQueued(queue.ids.value) }
+        return was
+    }
+
     /** Undo of [clearQueue]: what was queued comes back in front, in its order. */
     fun restoreQueue(was: List<String>) {
         if (was.isNotEmpty()) queue.putFirst(was)

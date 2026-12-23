@@ -34,6 +34,8 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -83,6 +85,10 @@ fun LazyListScope.feedTab(
     onStartPick: () -> Unit = {},
     onPlayAll: (List<app.marginalia.data.VideoMeta>) -> Unit = {},
     unwatched: (List<app.marginalia.data.VideoMeta>) -> List<app.marginalia.data.VideoMeta> = { it },
+    /** Hides a video from the feed. With it, a row swipes left to hide and right to queue. */
+    onHide: ((String) -> Unit)? = null,
+    /** Checks for new videos now: a tap on the "Updated" line, for anyone who does not pull down. */
+    onRefresh: (() -> Unit)? = null,
 ) {
     if (subs.isEmpty()) {
         item("feed-empty") {
@@ -126,7 +132,8 @@ fun LazyListScope.feedTab(
                 feed.updatedAt == 0L -> "Pull down to check for new videos."
                 else -> "Updated ${ago(feed.updatedAt)}. Pull down to check again."
             },
-            Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+            if (onRefresh != null && !busy) Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = "Check now", onClick = onRefresh).padding(horizontal = 12.dp, vertical = 6.dp)
+            else Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -156,6 +163,12 @@ fun LazyListScope.feedTab(
     items(shown.take(150), key = { "f" + it.meta.id }) { v ->
         val mine = byId[v.meta.id]
         val frac = if (mine != null && v.meta.durationSec > 0) (mine.positionSec / v.meta.durationSec).toFloat().coerceIn(0f, 1f) else 0f
+        // Swipe right to queue it, left to hide it from the feed (with Undo). Off while picking several.
+        SwipeRow(
+            start = SwipeAction("Queue", Icons.AutoMirrored.Rounded.PlaylistAdd) { onQueue(v.meta.id) },
+            end = onHide?.let { hide -> SwipeAction("Hide", Icons.Rounded.VisibilityOff) { hide(v.meta.id) } },
+            enabled = picked == null,
+        ) {
         ChannelVideoRow(
             v, showChannel = true, saved = v.meta.id in inLibrary,
             avatar = subs.firstOrNull { it.url == v.channelUrl }?.avatar.orEmpty(),
@@ -166,6 +179,7 @@ fun LazyListScope.feedTab(
             onChannel = v.channelUrl.takeIf { it.isNotBlank() && picked == null }?.let { url -> { onOpenChannel(url) } },
             picked = picked?.let { v.meta.id in it },
         ) { if (picked != null) onPick(v.meta.id) else onOpenVideo(v.meta.id) }
+        }
     }
 }
 

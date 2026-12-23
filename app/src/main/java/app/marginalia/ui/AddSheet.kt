@@ -311,7 +311,7 @@ fun compactCount(n: Long): String = when {
     else -> n.toString()
 }
 
-private fun readClip(ctx: Context): String? {
+internal fun readClip(ctx: Context): String? {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     return cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim()
 }

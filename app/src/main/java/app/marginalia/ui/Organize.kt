@@ -751,6 +751,8 @@ fun LazyListScope.queueTab(
     onShuffle: () -> Unit = {}, onSave: () -> Unit = {},
     /** Plays the first video waiting, now. */
     onPlay: () -> Unit = {},
+    /** Moves a waiting video up to play next. With it, a row swipes right for Play next and left for Remove. */
+    onPlayNext: ((String) -> Unit)? = null,
 ) {
     val now = nowId?.let { id -> videos.firstOrNull { it.meta.id == id } }
     if (now != null) {
@@ -789,11 +791,19 @@ fun LazyListScope.queueTab(
     }
     items(rows, key = { "q" + it.meta.id }) { v ->
         // Saving the audio shows as a ring round the row's own button (Remove), not as "Saving 45%".
-        androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { QueueRow(v, onClick = { onOpenVideo(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, savingOnTrailing = true, trailing = {
-            SavingRing(v.meta.id) {
-                IconButton(onClick = { onRemove(v.meta.id) }) { Icon(Icons.Rounded.Close, "Remove from queue", tint = MaterialTheme.colorScheme.outline) }
+        androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) {
+            // Swipe right to play it next, left to take it off the queue. The X and the hold menu do the same.
+            SwipeRow(
+                start = onPlayNext?.let { go -> SwipeAction(QueueWords.next, Icons.AutoMirrored.Rounded.PlaylistPlay) { go(v.meta.id) } },
+                end = SwipeAction("Remove", Icons.Rounded.Close) { onRemove(v.meta.id) },
+            ) {
+                QueueRow(v, onClick = { onOpenVideo(v.meta.id) }, onLongClick = { onMore(v.meta.id) }, savingOnTrailing = true, trailing = {
+                    SavingRing(v.meta.id) {
+                        IconButton(onClick = { onRemove(v.meta.id) }) { Icon(Icons.Rounded.Close, "Remove from queue", tint = MaterialTheme.colorScheme.outline) }
+                    }
+                })
             }
-        }) }
+        }
     }
 }
 

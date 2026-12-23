@@ -787,10 +787,31 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     Modifier.navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BarPill(Icons.Rounded.BorderColor, if (video.highlights.isNotEmpty()) "${video.highlights.size}" else null, "Highlights", { showHighlights = true }, tint = scheme.tertiary)
+                    // Swipe a pill sideways to step: left for the next highlight or chapter, right for the one before.
+                    // Back works like a music player's: a few seconds in, it goes to the start of this one first.
+                    fun jumpTo(sec: Double) {
+                        seek(sec)
+                        doc?.let { d -> d.wordAtTime(sec).takeIf { it >= 0 }?.let { tview?.scrollToWord(it) } }
+                    }
+                    val now = { ps.value.positionSec }
+                    val marks = video.highlights.map { it.startSec }
+                    BarPill(
+                        Icons.Rounded.BorderColor, if (video.highlights.isNotEmpty()) "${video.highlights.size}" else null, "Highlights", { showHighlights = true }, tint = scheme.tertiary,
+                        modifier = if (marks.isEmpty()) Modifier else Modifier.swipeStep(
+                            back = StepAction("Previous highlight") { Steps.previousHighlight(marks, now())?.let(::jumpTo) },
+                            next = StepAction("Next highlight") { Steps.nextHighlight(marks, now())?.let(::jumpTo) },
+                        ),
+                    )
                     Spacer(Modifier.width(8.dp))
                     val chapter = video.chapters.getOrNull(activeChapter)
-                    if (video.chapters.isNotEmpty()) BarPill(Icons.Rounded.FormatListBulleted, chapter?.title ?: "Chapters", "Chapters", { showChapters = true }, Modifier.weight(1f, fill = false))
+                    val starts = video.chapters.map { it.start }
+                    if (video.chapters.isNotEmpty()) BarPill(
+                        Icons.Rounded.FormatListBulleted, chapter?.title ?: "Chapters", "Chapters", { showChapters = true },
+                        Modifier.weight(1f, fill = false).swipeStep(
+                            back = StepAction("Previous chapter") { Steps.previousChapter(starts, now())?.let(::jumpTo) },
+                            next = StepAction("Next chapter") { Steps.nextChapter(starts, now())?.let(::jumpTo) },
+                        ),
+                    )
                     Spacer(Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
                     // The loud button means one thing: you marked something that is not in Obsidian yet.

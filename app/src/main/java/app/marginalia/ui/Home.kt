@@ -126,6 +126,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.TaskAlt
+import app.marginalia.data.ChannelSource
 import app.marginalia.data.PlaylistImport
 import app.marginalia.data.SavedVideo
 import app.marginalia.data.watchedTimes
@@ -280,6 +281,15 @@ fun HomeScreen(
     // Every way of marking a video lands here, so each one can be undone the same way.
     fun toggleDone(id: String) { app.toggleDone(id) }
     DoneUndoHost(snackbar)
+    /** Hides a feed video, with Undo. From its menu or a swipe. */
+    fun hideFromFeed(id: String) {
+        app.feed.hide(id)
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar("Hidden from the feed", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.feed.unhide(id)
+        }
+    }
     // A small "Added to queue" or "Playing next" with Undo, from anywhere on this screen.
     QueueAddedHost(app.queue, snackbar)
 
@@ -345,7 +355,13 @@ fun HomeScreen(
                     )
                     // Small round buttons, like Apple's. Search sits by the tabs when there are tabs.
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(end = 12.dp)) {
-                        Box(Modifier.sheetOrigin(addOrigin)) { RoundButton(Icons.Rounded.Add, "Add a video") { addInitial = null; addOpen = true } }
+                        // Hold Add to paste and go: a link on the clipboard opens straight away. Nothing to paste: the plain Add.
+                        Box(Modifier.sheetOrigin(addOrigin)) {
+                            HoldRoundButton(Icons.Rounded.Add, "Add a video", "Paste and go", onHold = {
+                                addInitial = readClip(ctx)?.takeIf { ChannelSource.firstUrl(it) != null }
+                                addOpen = true
+                            }) { addInitial = null; addOpen = true }
+                        }
                         if (visibleTabs.size <= 1) RoundButton(Icons.Rounded.Search, "Search everything") { searchOpen = true }
                         // A ring while an update downloads, a dot when one is out or ready to install. Otherwise a ring
                         // while a long job runs, like linking past items: the update ring wins. The update sheet grows out of it.
@@ -373,7 +389,10 @@ fun HomeScreen(
             if (browsing && resumeAll.isNotEmpty()) {
                 item("resume-label") { SectionHeader("Pick up where you left off", resumeAll.size, limit = 3) { page = "resume" } }
                 items(resumeAll.take(3), key = { "r" + it.meta.id }) { v ->
-                    androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { ContinueRow(v, onMoreVideo, ::toggleDone) { onOpen(v.meta.id) } }
+                    androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) {
+                        // The same swipes as every video row: right for done, left to pin.
+                        SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { ContinueRow(v, onMoreVideo, ::toggleDone) { onOpen(v.meta.id) } }
+                    }
                 }
             }
 
@@ -411,6 +430,8 @@ fun HomeScreen(
                 } },
                 onOpenVideo = onOpen, onOpenChannel = nav.openChannel,
                 onFind = { addInitial = null; addOpen = true },
+                onHide = { id -> hideFromFeed(id) },
+                onRefresh = { app.feed.refresh(force = true) },
                 picked = feedPicked?.toSet(),
                 onPick = { id -> feedPicked = feedPicked?.let { if (id in it) it - id else it + id } },
                 onStartPick = { feedPicked = emptyList() },
@@ -428,7 +449,11 @@ fun HomeScreen(
                         if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.restoreQueue(was)
                     }
                 },
-                onRemove = { app.queue.remove(it) },
+                onRemove = { id ->
+                    val was = app.removeFromQueue(id)
+                    scope.undoNotice(snackbar, "Removed from the queue") { app.queue.replace(was) }
+                },
+                onPlayNext = { app.queue.playNext(it) },
                 onMore = { actionsInPlaylist = false; actionsFor = it },
                 onShuffle = { app.queue.putFirst(queue.shuffled()) },
                 // The first one the queue shows: a private one waits while Settings › Private is locked.
@@ -449,7 +474,7 @@ fun HomeScreen(
             if (browsing && pinnedRow.isNotEmpty()) {
                 item("pinned-label") { SectionHeader("Pinned", pinned.size, limit = 3) { page = "pinned" } }
                 // The same row as every list here: one shape to read, three at most, the rest behind See all.
-                items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v -> VideoRow(v, onMoreVideo) { onOpen(v.meta.id) } }
+                items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v -> SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { VideoRow(v, onMoreVideo) { onOpen(v.meta.id) } } }
             }
             if (browsing && playlists.isNotEmpty()) {
                 // The top level only: a folder is one card, and opens the Playlists page inside it.
@@ -481,7 +506,7 @@ fun HomeScreen(
                         }
                         Text(why, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    items(list, key = { "pg" + it.meta.id }) { v -> VideoRow(v, onMoreVideo) { onOpen(v.meta.id) } }
+                    items(list, key = { "pg" + it.meta.id }) { v -> SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { VideoRow(v, onMoreVideo) { onOpen(v.meta.id) } } }
                 }
             }
 
@@ -599,14 +624,7 @@ fun HomeScreen(
         actionsFor?.let { id ->
             VideoActionsSheet(
                 id, inPlaylist = actionsInPlaylist, pending = actionsMeta,
-                onHide = if (actionsFromFeed && showFeed) ({
-                    app.feed.hide(id)
-                    scope.launch {
-                        snackbar.currentSnackbarData?.dismiss()
-                        val r = snackbar.showSnackbar("Hidden from the feed", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-                        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.feed.unhide(id)
-                    }
-                }) else null,
+                onHide = if (actionsFromFeed && showFeed) ({ hideFromFeed(id) }) else null,
                 // Hold opens this sheet everywhere; picking several starts from its Select row.
                 onSelect = when {
                     actionsFromFeed && showFeed -> ({ feedPicked = listOf(id) })
