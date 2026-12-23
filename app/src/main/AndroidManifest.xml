@@ -83,6 +83,22 @@
                 <data android:scheme="https" />
                 <data android:host="youtu.be" />
             </intent-filter>
+            <!-- A .obsi file: a video with its place and highlights, sent from another phone. It opens here. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:mimeType="application/vnd.obsi+zip" />
+            </intent-filter>
+            <!-- The same file from a file manager that calls it application/octet-stream: known by its name. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:host="*" android:mimeType="application/octet-stream" android:pathPattern=".*\\.obsi" />
+                <data android:scheme="file" android:host="*" android:pathPattern=".*\\.obsi" />
+            </intent-filter>
         </activity>
 
         <!-- One entry per app icon. Exactly one is on, and Settings picks which. -->

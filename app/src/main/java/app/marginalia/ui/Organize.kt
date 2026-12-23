@@ -315,6 +315,9 @@ fun VideoActionsSheet(
                 RowDivider()
                 ListRow(Icons.Rounded.Share, "Share") { shareVideoLink(ctx, v.meta.title, videoId, at); onDismiss() }
                 RowDivider()
+                // The video, its sound, the transcript as a file and more, saved to the phone or sent.
+                ListRow(Icons.Rounded.Download, "Save and share…") { go("export") }
+                RowDivider()
                 ListRow(Icons.Rounded.MoreHoriz, "More") { go("more") }
             }
             if (inLib) GroupCard {
@@ -397,6 +400,10 @@ fun VideoActionsSheet(
                 }
             }
         }
+        "export" -> VideoExportPanel(
+            v, onBack = { back() },
+            atSec = if (app.player.state.value.videoId == videoId) app.player.state.value.positionSec else v.positionSec,
+        )
         "details" -> Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(start = 8.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

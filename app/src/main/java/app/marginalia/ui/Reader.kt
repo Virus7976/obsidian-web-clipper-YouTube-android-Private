@@ -87,6 +87,7 @@ import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -178,6 +179,10 @@ import app.obsi.core.player.PlayerRules
 import app.obsi.core.player.PlayerState
 import app.obsi.core.player.PlaybackSheet
 import app.obsi.core.player.ReaderHeader
+import app.obsi.core.player.ReaderStage
+import app.obsi.core.player.StageTheme
+import app.obsi.core.player.rememberStageScheme
+import app.obsi.core.player.rememberVideoStage
 import app.obsi.core.player.playbackSummary
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
@@ -239,6 +244,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     var showActions by remember { mutableStateOf(false) }
     var showPlayback by remember { mutableStateOf(false) }
     var showComments by remember { mutableStateOf(false) }
+    var showExport by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var headerHidden by remember { mutableStateOf(false) }
     // The player folds into one row while you read, so the text gets the screen.
@@ -249,20 +255,17 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val foldAfter = with(LocalDensity.current) { 48.dp.roundToPx() }
     // Full screen reading: no top row, player, bottom bar, status bar or navigation bar.
     var immersive by remember { mutableStateOf(false) }
-    // Full screen watching: the phone turns sideways and the picture takes everything.
-    var watchFull by remember(videoId) { mutableStateOf(false) }
+    // Full screen watching (core ReaderStage): upright the transcript stays under the video, sideways the picture
+    // fills the screen and the transcript is a side panel. It follows the phone's Auto-rotate.
+    val stage = rememberVideoStage(videoId)
     androidx.activity.compose.BackHandler(enabled = immersive) { immersive = false }
-    androidx.activity.compose.BackHandler(enabled = watchFull) { watchFull = false }
+    androidx.activity.compose.BackHandler(enabled = stage.full) { stage.back() }
     val activity = remember(ctx) {
         var c: android.content.Context = ctx
         while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
         c as? android.app.Activity
     }
-    DisposableEffect(watchFull) {
-        if (watchFull) activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose { activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-    }
-    val barsOff = immersive || watchFull
+    val barsOff = immersive || stage.full
     androidx.compose.runtime.DisposableEffect(barsOff) {
         val window = activity?.window
         val controller = window?.let { androidx.core.view.WindowInsetsControllerCompat(it, it.decorView) }
@@ -359,7 +362,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         derivedStateOf { video.chapters.indexOfLast { it.start <= ps.value.positionSec + 0.5 } }
     }
 
-    val scheme = MaterialTheme.colorScheme
+    val scheme = rememberStageScheme(stage)
     val density = LocalDensity.current
     val darkText = scheme.onSurface.toArgb()
     val readerTypeface = remember(settings.readerFont, settings.customFontPath) {
@@ -476,7 +479,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     }
 
     val pictureOn by remember { derivedStateOf { ps.value.videoOn } }
-    LaunchedEffect(pictureOn) { if (!pictureOn) watchFull = false }
+    LaunchedEffect(pictureOn) { if (!pictureOn && stage.full) stage.leave() }
 
     // The way back to what plays lives on the play button as a small badge (and on the full screen button
     // in text only), never as a pill over the text.
@@ -492,12 +495,12 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     }
     // Follow on: offered after you scroll away. Follow off: whenever the spoken word is out of sight,
     // and a tap jumps there once without turning Follow on.
-    val offerNow = watchingWord && activeWord >= 0 && wordOffScreen && editingId == null && !watchFull
+    val offerNow = watchingWord && activeWord >= 0 && wordOffScreen && editingId == null && !stage.pictureOnly
     var lastJump by remember { mutableStateOf(0.0) }
     jumpedFrom?.let { lastJump = it }
     val backTo: BackTo? = when {
         offerNow -> BackTo("Back to now", Icons.Rounded.MyLocation) { tview?.resync(activeWord); away = false }
-        jumpedFrom != null && editingId == null && !watchFull -> BackTo("Back to ${YouTube.formatTime(lastJump)}", Icons.Rounded.Replay) {
+        jumpedFrom != null && editingId == null && !stage.pictureOnly -> BackTo("Back to ${YouTube.formatTime(lastJump)}", Icons.Rounded.Replay) {
             val to = lastJump
             jumpedFrom = null
             app.player.seekTo(to)
@@ -506,9 +509,11 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         else -> null
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            Spacer(Modifier.height(if (immersive) 28.dp else if (watchFull) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()))
+    // The pills bar: in the reader, and under the transcript in upright full screen.
+    val barShown = !headerHidden && !immersive && editingId == null && (!stage.full || stage.textBelow)
+    StageTheme(stage) { Box(Modifier.fillMaxSize()) {
+        ReaderStage(stage, app.player, Modifier.fillMaxSize(), turnToFull = !immersive, top = {
+            Spacer(Modifier.height(if (immersive) 28.dp else if (stage.full) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()))
             val noPicture by remember { derivedStateOf { ps.value.noPicture } }
             LaunchedEffect(noPicture) { if (noPicture) snackbar.showSnackbar("This video has sound only.") }
             // Skip sponsors jumped over a part: say so, with Undo to play it.
@@ -521,12 +526,12 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             }
             if (!immersive) ReaderHeader(
                 title = video.meta.title, author = video.meta.author, thumb = video.meta.thumb, ps = ps, host = app.player,
-                collapsed = collapsed, onExpand = { collapsed = false }, onBack = { if (watchFull) watchFull = false else onBack() },
+                collapsed = collapsed, onExpand = { collapsed = false }, onBack = { if (stage.full) stage.back() else onBack() },
                 searching = searching, onFind = { searching = !searching },
                 pinned = pinned, onPin = { pinned = !pinned; if (pinned) collapsed = false },
                 chapters = video.chapters,
                 onJump = { noteJump(it); app.player.seekTo(it) },
-                full = watchFull, onFull = { collapsed = false; editingId = null; searching = false; watchFull = !watchFull },
+                full = stage.full, onFull = { collapsed = false; stage.toggle() }, stage = stage,
                 menuOpen = menu, onMenu = { menu = it },
                 // ObsiTime: now and then what you track slides out of ⋮; while a video plays it may offer
                 // "Track Watching/<channel>?" once. Nothing when ObsiTime is not on the phone.
@@ -540,7 +545,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 val quick = listOf(
                     QuickAction("find", "Find", Icons.Rounded.Search, on = searching) { menu = false; searching = true },
                     QuickAction("follow", "Follow", Icons.Rounded.MyLocation, on = settings.autoScroll) { app.settings.update { it.copy(autoScroll = !it.autoScroll) } },
-                    QuickAction("text", "Text only", Icons.Rounded.Fullscreen) { menu = false; immersive = true },
+                    QuickAction("text", "Text only", Icons.Rounded.Fullscreen) { menu = false; if (stage.full) stage.leave(); immersive = true },
                     QuickAction(
                         "listen", if (watching) "Listen" else "Video", if (watching) Icons.Rounded.Headphones else Icons.Rounded.Videocam,
                         enabled = watching || !ps.value.noPicture,
@@ -586,6 +591,12 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     trailingIcon = { if (later || videoId in queued) Icon(Icons.Rounded.Check, "Saved", tint = scheme.primary) },
                     onClick = { menu = false; showActions = true },
                 )
+                // The video, its sound, clips, the transcript as a file, captions, a .obsi file: one sheet.
+                MenuItem(
+                    text = { Text("Save and share…") },
+                    leadingIcon = { Icon(Icons.Rounded.Download, null) },
+                    onClick = { menu = false; showExport = true },
+                )
                 Group()
                 // Speed, sleep timer and loop live in one sheet, so they are one row here.
                 MenuItem(
@@ -626,6 +637,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 }
             }
 
+        }, body = {
             if (searching && !immersive) {
                 FindBar(
                     query = query,
@@ -681,7 +693,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                             tv.currentColor = settings.highlightColor
                             tv.onAway = { away = it && settings.autoScroll }
                             // The bottom bar sits over the text. A spoken word behind it is out of sight, so Back to now shows.
-                            tv.bottomCover = if (!headerHidden && !barsOff && editingId == null) (76 * tv.resources.displayMetrics.density).toInt() else 0
+                            tv.bottomCover = if (barShown) (76 * tv.resources.displayMetrics.density).toInt() else 0
                             tv.onTapWord = { w ->
                                 val h = Highlights.at(video.highlights, w)
                                 when {
@@ -772,12 +784,12 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     )
                 }
             }
-        }
+        })
 
         // Bottom bar: only what you need while reading. It slides away when you scroll down
         // and comes back when you scroll up. The chapter you are in is its middle button.
         AnimatedVisibility(
-            visible = !headerHidden && !barsOff && editingId == null,
+            visible = barShown,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = androidx.compose.animation.slideInVertically(spring(1f, 500f)) { it },
             exit = androidx.compose.animation.slideOutVertically(spring(1f, 500f)) { it },
@@ -844,7 +856,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             snackbar,
             Modifier.align(Alignment.BottomCenter).padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 72.dp),
         ) { ObsiSnackbar(it) }
-    }
+    } }
 
     // A highlight picked in search: show the place it came from.
     val pending by app.pendingSeek.collectAsState()
@@ -922,6 +934,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         }
     }
     if (showActions) VideoActionsSheet(videoId, onDismiss = { showActions = false })
+    if (showExport) VideoExportSheet(video, onDismiss = { showExport = false }, transcript = transcript,
+        atSec = if (ps.value.videoId == videoId) ps.value.positionSec else video.positionSec)
     if (showPlayback) PlaybackSheet(app.player, onDismiss = { showPlayback = false })
     fixing?.let { (a, b, words) ->
         EditWordsDialog(words, onDismiss = { fixing = null }, onSave = { new ->

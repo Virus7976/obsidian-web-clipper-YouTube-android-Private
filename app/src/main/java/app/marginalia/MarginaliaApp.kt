@@ -142,6 +142,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         super.onCreate()
         app.obsi.core.Brand.init(app.obsi.core.ObsiApp.Tube)
         app.obsi.core.ObsiStart.onCreate(this)
+        // A .obsi file of a video opens here: the video, its highlights, at the same place.
+        ObsiImport.register(this)
         // Notes list the words saved from each video, under its highlights.
         app.marginalia.obsidian.NoteBuilder.vocab = { app.obsi.core.data.Vocabulary.get(this).everything() }
         app.obsi.core.share.SharedHighlights.source = ::sharedHighlights
