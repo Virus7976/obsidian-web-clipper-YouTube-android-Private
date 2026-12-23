@@ -44,3 +44,6 @@
 - Share a song from Spotify, Apple Music, SoundCloud, Deezer, Tidal, Shazam or Bandcamp to ObsiTube: it finds the same song on YouTube and plays it with its words. Pasting the song link in Add works too.
 - Share plain words from any app (a song or talk name): the Add sheet searches YouTube for them. Before, nothing happened.
 - Share any other link that ObsiTube cannot use: the Add sheet says so plainly, instead of nothing happening.
+- Movies: tap a saved quote to move its ends with the handles, like a video highlight. The keyboard no longer pops up over the words.
+- Movies and videos: changing a highlight's ends keeps its underline style.
+- A video YouTube will not play now says why (for example, its bot check) instead of "Check your connection".
