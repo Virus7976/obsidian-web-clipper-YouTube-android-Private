@@ -309,11 +309,8 @@ private fun PlaylistsHeader(ui: PlaylistsUi, all: List<Playlist>, here: Playlist
 /** One playlist or folder in the list. A folder shows a folder tile and what is in it. */
 @Composable
 private fun NodeRow(p: Playlist, all: List<Playlist>, videos: List<SavedVideo>, subtitle: String?, picked: Boolean?, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onLongClick = {
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongClick()
-        }, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongClick, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PlaylistThumb(p, videos, Modifier.width(116.dp))

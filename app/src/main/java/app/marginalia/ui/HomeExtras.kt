@@ -160,3 +160,16 @@ fun VideoCompactRow(v: SavedVideo, onOpen: (String) -> Unit, onMore: (String) ->
         }
     }
 }
+
+/** Undo for taking one video off the queue, kept apart so it can be tested. */
+object QueueUndo {
+    /**
+     * The queue with [id] back at [at], its place before it was removed, or null when Undo should leave the queue
+     * alone: it is already back in, it is the one playing now ([playing]), or it was never in ([at] below 0).
+     * Only that one id goes back: anything queued, moved or played since stays as it is now.
+     */
+    fun putBack(now: List<String>, id: String, at: Int, playing: String?): List<String>? {
+        if (at < 0 || id in now || id == playing) return null
+        return now.toMutableList().apply { add(at.coerceIn(0, size), id) }
+    }
+}

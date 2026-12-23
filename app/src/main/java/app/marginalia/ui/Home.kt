@@ -78,7 +78,6 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.BorderColor
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -258,6 +257,8 @@ fun HomeScreen(
     // A new search starts at the top, where the search box is, not wherever the list was scrolled to.
     // Going back to a tab puts you where you were in it, like the tabs in Apple's apps.
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // "Remove animations": going back to the top jumps instead of gliding.
+    val still = reduceMotion()
     val tabPlaces = androidx.compose.runtime.saveable.rememberSaveable(saver = TabPlaces.Saver) { TabPlaces() }
     var placeKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("$tab|$query") }
     LaunchedEffect(tab, query) {
@@ -284,11 +285,7 @@ fun HomeScreen(
     /** Hides a feed video, with Undo. From its menu or a swipe. */
     fun hideFromFeed(id: String) {
         app.feed.hide(id)
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            val r = snackbar.showSnackbar("Hidden from the feed", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.feed.unhide(id)
-        }
+        scope.undoNotice(snackbar, "Hidden from the feed") { app.feed.unhide(id) }
     }
     // A small "Added to queue" or "Playing next" with Undo, from anywhere on this screen.
     QueueAddedHost(app.queue, snackbar)
@@ -349,7 +346,8 @@ fun HomeScreen(
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (visibleTabs.size > 1) HomeTabs.getValue(tab.takeIf { it in visibleTabs } ?: visibleTabs.first()) else "ObsiTube",
-                        Modifier.weight(1f),
+                        // Double tap the page's name to glide back to the top, like tapping the tab you are on.
+                        Modifier.weight(1f).doubleTapTo("Back to the top") { scope.launch { listState.glideToTop(still) } },
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                         maxLines = 1,
                     )
@@ -357,7 +355,7 @@ fun HomeScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(end = 12.dp)) {
                         // Hold Add to paste and go: a link on the clipboard opens straight away. Nothing to paste: the plain Add.
                         Box(Modifier.sheetOrigin(addOrigin)) {
-                            HoldRoundButton(Icons.Rounded.Add, "Add a video", "Paste and go", onHold = {
+                            RoundButton(Icons.Rounded.Add, "Add a video", onLongClickLabel = "Paste and go", onLongClick = {
                                 addInitial = readClip(ctx)?.takeIf { ChannelSource.firstUrl(it) != null }
                                 addOpen = true
                             }) { addInitial = null; addOpen = true }
@@ -443,15 +441,14 @@ fun HomeScreen(
                 videos = videos, nowId = if (query.isBlank()) nowId else null, onOpenVideo = onOpen,
                 onClear = {
                     val was = app.clearQueue()
-                    scope.launch {
-                        snackbar.currentSnackbarData?.dismiss()
-                        val r = snackbar.showSnackbar("Queue cleared", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-                        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.restoreQueue(was)
-                    }
+                    scope.undoNotice(snackbar, "Queue cleared") { app.restoreQueue(was) }
                 },
                 onRemove = { id ->
-                    val was = app.removeFromQueue(id)
-                    scope.undoNotice(snackbar, "Removed from the queue") { app.queue.replace(was) }
+                    // Undo puts back only this one, at its old place: anything queued or played since stays as it is.
+                    val at = app.removeFromQueue(id).indexOf(id)
+                    scope.undoNotice(snackbar, "Removed from the queue") {
+                        QueueUndo.putBack(app.queue.ids.value, id, at, app.player.state.value.videoId)?.let { app.queue.replace(it) }
+                    }
                 },
                 onPlayNext = { app.queue.playNext(it) },
                 onMore = { actionsInPlaylist = false; actionsFor = it },
@@ -597,11 +594,7 @@ fun HomeScreen(
         }
         plUi.moving?.let { ids -> MoveToFolderSheet(ids, onDismiss = { plUi.moving = null; plUi.picked = null }) }
         if (plUi.sorting) SortIntoFoldersSheet(plUi.folder, onDismiss = { plUi.sorting = false }) { before, moved ->
-            scope.launch {
-                snackbar.currentSnackbarData?.dismiss()
-                val r = snackbar.showSnackbar("Moved $moved playlist${if (moved == 1) "" else "s"} into folders", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Long)
-                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.playlists.replaceAll(before)
-            }
+            scope.undoNotice(snackbar, "Moved $moved playlist${if (moved == 1) "" else "s"} into folders") { app.playlists.replaceAll(before) }
         }
 
         if (searchOpen) LibrarySearchSheet(
@@ -845,11 +838,17 @@ fun HomeScreen(
             onSearch = { searchOpen = true },
             media = { NowPlayingBar(Modifier, onOpen) },
             tabs = if (tabbed) ({
-                BottomTabs(visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queueShown(queue, videos), dueCount) { id ->
+                BottomTabs(
+                    visibleTabs, tab.takeIf { it in visibleTabs } ?: visibleTabs.first(), queueShown(queue, videos), dueCount,
+                    // The tab you are on, tapped again: out of an inner page first, then back to the top.
+                    onReselect = { id ->
+                        if (id == "review") nav.openReview()
+                        else if (openPlaylist != null || page != null) { openPlaylist = null; page = null; plUi.folder = "" }
+                        else scope.launch { listState.glideToTop(still) }
+                    },
+                ) { id ->
                     if (id == "review") nav.openReview()
                     else if (tab != id) tab = id
-                    else if (openPlaylist != null || page != null) { openPlaylist = null; page = null; plUi.folder = "" }
-                    else scope.launch { listState.animateScrollToItem(0) }
                 }
             }) else null,
         )
@@ -890,13 +889,10 @@ private fun NowPlayingBar(modifier: Modifier, onOpen: (String) -> Unit) {
  */
 @Composable
 private fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onClick: () -> Unit) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth()
-            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = {
-                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onMore(v.meta.id)
-            }, onClick = onClick)
+            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = { onMore(v.meta.id) }, onClick = onClick)
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -926,11 +922,8 @@ private fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onClick: () -> Uni
 /** One playlist or folder as a list row: its picture, its name, how many. */
 @Composable
 private fun PlaylistLine(p: Playlist, videos: List<SavedVideo>, folderLabel: String? = null, onLongClick: () -> Unit, onClick: () -> Unit) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onLongClick = {
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongClick()
-        }, onClick = onClick).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().combinedClickable(onLongClick = onLongClick, onClick = onClick).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PlaylistThumb(p, videos, Modifier.width(104.dp))
@@ -960,13 +953,14 @@ private fun EmptyShelf(onAdd: () -> Unit, onLinkVault: (() -> Unit)?) {
  * top of the page is left for the page's name.
  */
 @Composable
-private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, reviewCount: Int, onSelect: (String) -> Unit) =
+private fun BottomTabs(ids: List<String>, selected: String, queueCount: Int, reviewCount: Int, onReselect: (String) -> Unit, onSelect: (String) -> Unit) =
     FloatingTabs(
         ids.map { id ->
             val n = if (id == "review") reviewCount else 0
             TabItem(id, HomeTabs.getValue(id), tabIcon(id), n.takeIf { it > 0 }?.toString())
         },
         selected, onSelect,
+        onReselect = onReselect,
     )
 
 private fun tabIcon(id: String) = when (id) {
@@ -979,7 +973,6 @@ private fun tabIcon(id: String) = when (id) {
 /** A video you started: how far along it is, how much is left, and a button to call it finished. */
 @Composable
 private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String) -> Unit, onClick: () -> Unit) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val source = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
     val total = v.meta.durationSec.toDouble()
@@ -987,9 +980,7 @@ private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String
     val minutes = kotlin.math.ceil((total - v.positionSec).coerceAtLeast(0.0) / 60).toInt()
     Row(
         Modifier.fillMaxWidth()
-            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = {
-                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onMore(v.meta.id)
-            }, onClick = onClick)
+            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = { onMore(v.meta.id) }, onClick = onClick)
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1006,18 +997,6 @@ private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String
         ValueRing("", frac, Modifier.padding(end = 12.dp), size = 24.dp, label = "${(frac * 100).toInt()}% watched")
     }
 }
-
-/**
- * Swipe a row right to mark it done (or not done), left to pin it (or unpin it). One action each way,
- * only past a clear line, never from a tap or a quick flick: see [app.obsi.core.ui.SwipeRow].
- */
-@Composable
-private fun SwipeDone(done: Boolean, onToggle: () -> Unit, pinned: Boolean, onPin: () -> Unit, content: @Composable () -> Unit) =
-    app.obsi.core.ui.SwipeRow(
-        start = app.obsi.core.ui.SwipeAction(if (done) "Not done" else "Done", Icons.Rounded.Check, onToggle),
-        end = app.obsi.core.ui.SwipeAction(if (pinned) "Unpin" else "Pin", Icons.Rounded.PushPin, onPin),
-        content = content,
-    )
 
 /** A section title with a See all button that opens that section on its own page. */
 @Composable
@@ -1046,13 +1025,13 @@ fun queueShown(queue: List<String>, videos: List<SavedVideo>): Int {
 fun DoneUndoHost(snackbar: androidx.compose.material3.SnackbarHostState) {
     val app = LocalApp.current
     val change by app.doneChanged.collectAsState()
+    // Its own scope: taking the change (below) restarts the effect, and that must not take the notice away.
+    val noticeScope = rememberCoroutineScope()
     LaunchedEffect(change) {
         val c = change ?: return@LaunchedEffect
         // Made a while ago on a screen with no snackbar: too late to offer Undo.
         if (System.currentTimeMillis() - c.at > 3_000 || !app.doneChanged.compareAndSet(c, null)) return@LaunchedEffect
-        snackbar.currentSnackbarData?.dismiss()
-        val r = snackbar.showSnackbar(if (c.done) "Marked as done" else "Marked as not done", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.undoDone(c)
+        noticeScope.undoNotice(snackbar, if (c.done) "Marked as done" else "Marked as not done") { app.undoDone(c) }
     }
 }
 

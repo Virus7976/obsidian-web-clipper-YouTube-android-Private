@@ -174,6 +174,7 @@ import app.obsi.core.data.TranscriptDoc
 import app.marginalia.data.YouTube
 import app.obsi.core.obsidian.Template
 import app.obsi.core.player.PlayerHost
+import app.obsi.core.player.PlayerRules
 import app.obsi.core.player.PlayerState
 import app.obsi.core.player.PlaybackSheet
 import app.obsi.core.player.ReaderHeader
@@ -760,9 +761,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                         onDelete = {
                             editingId = null
                             app.library.edit(videoId) { v -> v.copy(highlights = v.highlights.filterNot { it.id == h.id }) }
-                            scope.launch {
-                                val r = snackbar.showSnackbar("Highlight deleted", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-                                if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.library.edit(videoId) { v -> v.copy(highlights = v.highlights + h) }
+                            scope.undoNotice(snackbar, "Highlight deleted") {
+                                app.library.edit(videoId) { v -> if (v.highlights.any { it.id == h.id }) v else v.copy(highlights = v.highlights + h) }
                             }
                         },
                         onPlay = { seek(h.startSec) },
@@ -798,8 +798,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     BarPill(
                         Icons.Rounded.BorderColor, if (video.highlights.isNotEmpty()) "${video.highlights.size}" else null, "Highlights", { showHighlights = true }, tint = scheme.tertiary,
                         modifier = if (marks.isEmpty()) Modifier else Modifier.swipeStep(
-                            back = StepAction("Previous highlight") { Steps.previousHighlight(marks, now())?.let(::jumpTo) },
-                            next = StepAction("Next highlight") { Steps.nextHighlight(marks, now())?.let(::jumpTo) },
+                            back = StepAction("Previous highlight") { PlayerRules.chapterStep(now(), marks, -1)?.let(::jumpTo) },
+                            next = StepAction("Next highlight") { PlayerRules.chapterStep(now(), marks, 1, ahead = 1.0)?.let(::jumpTo) },
                         ),
                     )
                     Spacer(Modifier.width(8.dp))
@@ -808,8 +808,8 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     if (video.chapters.isNotEmpty()) BarPill(
                         Icons.Rounded.FormatListBulleted, chapter?.title ?: "Chapters", "Chapters", { showChapters = true },
                         Modifier.weight(1f, fill = false).swipeStep(
-                            back = StepAction("Previous chapter") { Steps.previousChapter(starts, now())?.let(::jumpTo) },
-                            next = StepAction("Next chapter") { Steps.nextChapter(starts, now())?.let(::jumpTo) },
+                            back = StepAction("Previous chapter") { PlayerRules.chapterStep(now(), starts, -1)?.let(::jumpTo) },
+                            next = StepAction("Next chapter") { PlayerRules.chapterStep(now(), starts, 1)?.let(::jumpTo) },
                         ),
                     )
                     Spacer(Modifier.weight(1f))
@@ -1035,9 +1035,8 @@ private fun HighlightsSheet(video: SavedVideo, onDismiss: () -> Unit, onJump: (H
                                 ColorDots(h.color) { i -> change(h) { it.copy(color = i) } }
                                 IconButton(onClick = {
                                     app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights.filterNot { it.id == h.id }) }
-                                    scope.launch {
-                                        val r = snackbar.showSnackbar("Highlight deleted", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
-                                        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) app.library.edit(video.meta.id) { v -> v.copy(highlights = v.highlights + h) }
+                                    scope.undoNotice(snackbar, "Highlight deleted") {
+                                        app.library.edit(video.meta.id) { v -> if (v.highlights.any { it.id == h.id }) v else v.copy(highlights = v.highlights + h) }
                                     }
                                 }) { Icon(Icons.Rounded.Close, "Remove highlight") }
                             }

@@ -99,7 +99,6 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
     var actionsFor by remember { mutableStateOf<app.marginalia.data.VideoMeta?>(null) }
     var hits by remember { mutableStateOf<List<ChannelSource.Hit>?>(null) }
     val focus = remember { FocusRequester() }
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     /** The channels the last import added, for its line and Undo. */
     var imported by remember { mutableStateOf<List<Channel>?>(null) }
@@ -259,7 +258,7 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
                             }
                             is ChannelSource.Hit.Vid -> Row(
                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).combinedClickable(
-                                    onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); actionsFor = h.video.meta },
+                                    onLongClick = { actionsFor = h.video.meta },
                                     onClick = { nav.openVideo(h.video.meta.id); onDismiss() },
                                 ).padding(vertical = 6.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
