@@ -10,6 +10,7 @@ import app.marginalia.data.userAgentFor
 import app.obsi.core.data.AppSettings
 import app.obsi.core.player.StreamSource
 import app.obsi.core.player.playerHttp
+import app.obsi.core.youtube.BotCheck
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -36,7 +37,7 @@ class YouTubeSource(
     override val refusalIsFinal = true
 
     override val noSourceText: String
-        get() = noSourceText(finder.lastRefusal, finder.needsSignIn)
+        get() = noSourceText(finder.lastRefusal, finder.needsSignIn, finder.needsCheck)
 
     override fun allFailedText(why: String) = "Every source failed ($why). Try again in a minute."
 }
@@ -44,16 +45,18 @@ class YouTubeSource(
 /** Said when a video needs a signed-in YouTube account and none is signed in. The player adds a Sign in button. */
 const val NEEDS_SIGN_IN = "This video needs a YouTube sign-in."
 
+/** Said when YouTube held a video back with its bot check. The player adds a Check with YouTube button. */
+const val NEEDS_CHECK = "YouTube wants to check that you are not a bot before it plays this video."
+
 /**
  * What to say when no source plays, from why YouTube refused (its own words), if it said. [needsSignIn]: the video
- * plays only to signed-in people and no one is signed in.
+ * plays only to signed-in people and no one is signed in. [needsCheck]: YouTube's bot check held it back.
  */
-internal fun noSourceText(refusal: String?, needsSignIn: Boolean = false): String {
+internal fun noSourceText(refusal: String?, needsSignIn: Boolean = false, needsCheck: Boolean = false): String {
     val r = refusal?.trim().orEmpty()
     return when {
+        needsCheck || BotCheck.ofMessage(r) -> "$NEEDS_CHECK Tap Check with YouTube, or try again in a few minutes."
         needsSignIn -> NEEDS_SIGN_IN
-        r.contains("not a bot", ignoreCase = true) ->
-            "YouTube wanted to check that you are not a bot, so it would not play this video now. Try again in a few minutes, or open it in YouTube."
         r.contains("your age", ignoreCase = true) || r.contains("age-restricted", ignoreCase = true) -> "YouTube plays this video only to signed-in adults. Open it in YouTube."
         r.contains("private", ignoreCase = true) -> "This video is private."
         r.contains("country", ignoreCase = true) || r.contains("not available", ignoreCase = true) -> "YouTube says this video is not available here."

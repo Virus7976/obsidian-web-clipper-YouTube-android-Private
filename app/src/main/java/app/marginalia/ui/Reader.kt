@@ -1,5 +1,7 @@
 package app.marginalia.ui
 import app.marginalia.player.NEEDS_SIGN_IN
+import app.marginalia.player.NEEDS_CHECK
+import androidx.compose.foundation.layout.FlowRow
 import app.marginalia.data.PlayerTricks
 import app.obsi.core.export.AnalyzeMenuItem
 import app.obsi.core.export.AnalyzeState
@@ -210,8 +212,9 @@ private enum class Status { Loading, Ready, Failed }
 private object LastTranscript {
     private var id: String? = null
     private var data: app.obsi.core.data.TranscriptData? = null
-    fun of(videoId: String): app.obsi.core.data.TranscriptData? = data.takeIf { id == videoId }
+    fun of(videoId: String): app.obsi.core.data.TranscriptData? = data.takeIf { id == videoId && it?.isFor(videoId) == true }
     fun keep(videoId: String, t: app.obsi.core.data.TranscriptData) { id = videoId; data = t }
+    fun forget(videoId: String) { if (id == videoId) { id = null; data = null } }
 }
 
 @Composable
@@ -338,7 +341,15 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         if (transcript != null) status = Status.Ready
         if (transcript != null && video.meta.published.isNotBlank()) {
             // A song whose words were only heard gets one more look; better words replace them here too.
-            runCatching { app.fetchVideo(videoId) }.getOrNull()?.transcript?.let { transcript = it }
+            // Words saved before 2.105 are checked once against the video: another video's are dropped here.
+            val r = runCatching { app.fetchVideo(videoId) }.getOrNull()
+            if (r?.transcript != null) transcript = r.transcript
+            else if (r != null && !withContext(Dispatchers.IO) { app.library.hasTranscript(videoId) }) {
+                transcript = null
+                LastTranscript.forget(videoId)
+                failure = r.transcriptError
+                status = Status.Failed
+            }
             return@LaunchedEffect
         }
         if (transcript == null) status = Status.Loading
@@ -373,11 +384,16 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     }
 
     // The transcript as one block of text, built off the main thread.
-    val doc by produceState<TranscriptDoc?>(null, transcript, settings.lineLength, settings.showTimestamps, video.chapters) {
+    val doc by produceState<TranscriptDoc?>(null, transcript, settings.lineLength, settings.showTimestamps, settings.showSpeakers, video.chapters) {
         value = withContext(Dispatchers.Default) {
-            transcript?.let { TranscriptDoc.build(it.cues, video.chapters, settings.lineLength, settings.showTimestamps) }
+            transcript?.let { TranscriptDoc.build(it.cues, video.chapters, settings.lineLength, settings.showTimestamps, speakers = settings.showSpeakers) }
         }
     }
+    // The names you gave the voices in this video, and the speaker mark being named.
+    val speakerStore = remember { SpeakerNames.get(ctx) }
+    val allSpeakers by speakerStore.state.collectAsState()
+    val speakers = allSpeakers[videoId].orEmpty()
+    var namingTurn by remember(videoId) { mutableStateOf(-1) }
     val colors = remember(doc, video.highlights) { doc?.let { Highlights.colorByWord(it.words, video.highlights) } }
     val noted = remember(doc, video.highlights) { doc?.let { Highlights.notedRuns(it.words, video.highlights) } }
     val runs = remember(doc, video.highlights) { doc?.let { Highlights.runs(it.words, video.highlights) } }
@@ -418,6 +434,17 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val signIns by app.account.signIns.collectAsState()
     val signInsAtOpen = remember(videoId) { signIns }
     LaunchedEffect(signIns) { if (signIns > signInsAtOpen && playerError != null) app.player.retry() }
+    // "Check with YouTube": YouTube's own page in a sheet out of that button. Kept apart from the error row, which
+    // goes away as the video is asked for again.
+    var checking by remember(videoId) { mutableStateOf(false) }
+    val checkOrigin = rememberSheetOrigin()
+    if (checking) YouTubeCheckSheet(
+        videoId = videoId,
+        origin = checkOrigin,
+        onDismiss = { checking = false },
+        // A sign-in on that page already asks again (above). Otherwise ask again with the page's cookies.
+        onChecked = { if (app.account.signIns.value == signIns) app.player.retry() },
+    )
     // "Show the video" is a setting. Otherwise the reader is listen-only and has no picture.
     var videoAsked by remember(videoId) { mutableStateOf(false) }
     // Coming back to a video that already plays must not restart it just to show the picture.
@@ -574,7 +601,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
         val tv = tview
         val r = if (d == null) null else ReadPlace.sentence(d, d.wordAtTime(ps.value.positionSec))
         if (d == null || tv == null || r == null) { flash("No words here yet."); return }
-        val next = Highlights.apply(video.highlights, d.words, d::plainText, r.first, r.last, settings.highlightColor, settings.highlightStyle)
+        val next = Highlights.apply(video.highlights, d.words, { a, b -> TranscriptTurns.text(d, a, b, speakers) }, r.first, r.last, settings.highlightColor, settings.highlightStyle)
         app.library.edit(videoId) { it.copy(highlights = next) }
         val made = next.firstOrNull { it.w0 == r.first && it.w1 == r.last } ?: next.firstOrNull { it.w0 <= r.first && it.w1 >= r.last }
         editingId = made?.id
@@ -837,11 +864,13 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             playerError?.let { e ->
                 if (!immersive) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(e, color = scheme.error, style = MaterialTheme.typography.bodyMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         // A video YouTube plays only to signed-in people: sign in here, and it plays when you come back.
                         if (e.contains(NEEDS_SIGN_IN) && !account.signedIn) RowAction("Sign in", { app.account.openSignIn.value = true })
                         RowAction("Try again", { app.player.retry() })
                         RowAction("Open in YouTube", { openInYouTube(ctx, video.meta.id, ps.value.positionSec) })
+                        // YouTube's bot check: pass it on YouTube's own page, then the video plays here.
+                        if (e.contains(NEEDS_CHECK)) RowAction("Check with YouTube", { checking = true }, Modifier.sheetOrigin(checkOrigin))
                     }
                 }
             }
@@ -890,7 +919,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                             }
                             textTools.attach(tv) { q -> searching = true; query = q; matchCount = tv.search(q); matchAt = if (matchCount > 0) 0 else -1 }
                             tv.onPaint = { a, b, color ->
-                                val next = Highlights.apply(video.highlights, d.words, d::plainText, a, b, color, settings.highlightStyle)
+                                val next = Highlights.apply(video.highlights, d.words, { x, y -> TranscriptTurns.text(d, x, y, speakers) }, a, b, color, settings.highlightStyle)
                                 app.library.edit(videoId) { it.copy(highlights = next) }
                                 app.settings.update { s -> s.copy(highlightColor = color) }
                                 // open the note bar on the highlight that was just made, with handles on it
@@ -900,13 +929,15 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                                 if (made != null) tv.post { tv.startResize(made.id, made.w0..made.w1) }
                             }
                             tv.onResize = { id, a, b ->
-                                app.library.edit(videoId) { it.copy(highlights = Highlights.resize(it.highlights, d.words, d::plainText, id, a, b)) }
+                                app.library.edit(videoId) { it.copy(highlights = Highlights.resize(it.highlights, d.words, { x, y -> TranscriptTurns.text(d, x, y, speakers) }, id, a, b)) }
                             }
                             tv.onErase = { a, b ->
                                 app.library.edit(videoId) { it.copy(highlights = Highlights.erase(it.highlights, d.words, d::plainText, a, b)) }
                             }
                             tv.onEditWords = { a, b, t -> fixing = Triple(a, b, t) }
                             tv.bind(d, style)
+                            tv.onSpeakerHold = { t -> namingTurn = t }
+                            tv.speakerNames = speakers
                             colors?.let { tv.applyHighlights(it, runs.orEmpty()) }
                             noted?.let { tv.applyNotes(it) }
                             tv.setActive(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { activeWord })
@@ -917,6 +948,13 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
                 }
+            }
+            // Hold a speaker mark: name that voice, for every turn it takes.
+            doc?.let { d ->
+                if (namingTurn >= 0) SpeakerNamePick(
+                    videoId, d, namingTurn, video.meta.author, video.meta.uploader, video.meta.title, video.meta.description,
+                    onDismiss = { namingTurn = -1 },
+                )
             }
             // Note bar for the highlight just made, or the one that was tapped.
             val editing = video.highlights.firstOrNull { it.id == editingId }

@@ -1,4 +1,5 @@
 package app.marginalia
+import app.obsi.core.youtube.YouTubeCheck
 import app.obsi.core.player.SponsorSkip
 
 import app.obsi.core.lock.withoutPrivate
@@ -168,6 +169,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         TubeNfc.register(this)
         // Notes list the words saved from each video, under its highlights.
         app.marginalia.obsidian.NoteBuilder.vocab = { app.obsi.core.data.Vocabulary.get(this).everything() }
+        // Notes name the voices in a transcript the way you named them in the reader.
+        app.marginalia.obsidian.NoteBuilder.speakerNames = { id -> SpeakerNames.get(this).of(id) }
         app.obsi.core.share.SharedHighlights.source = ::sharedHighlights
         app.obsi.core.share.SharedSetup.source = { app.obsi.core.share.SharedSetup.of(settings.value) }
         app.obsi.core.share.SharedStyle.source = { app.obsi.core.share.ObsiStyle.of(settings.value) }
@@ -195,6 +198,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         queue = PlayQueue(settings)
         youtube = YouTube { settings.value }
         youtube.account = account
+        // Cookies kept from "Check with YouTube", for videos YouTube held back with its bot check.
+        youtube.check = YouTubeCheck.get(this)
         likes = app.marginalia.data.Likes(java.io.File(filesDir, "likes.json"), account, appScope)
         // A session that ended says so once; a signed-in one is checked quietly now and then. Likes that could not
         // go out last time go now, and the account's Liked list is read again when it is old.
@@ -633,6 +638,20 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
 
     private val fetching = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<app.marginalia.data.FetchResult?>>()
 
+    /** Videos whose kept words are known to be checked against the video they were fetched for. */
+    private val checkedWords = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * True when the words kept for [id] were saved before 2.105 and never checked: they may be another
+     * video's (YouTube answered with a different video under a bot check). Fetched again once to make sure.
+     */
+    private fun uncheckedWords(id: String): Boolean {
+        if (id in checkedWords || !library.hasTranscript(id)) return false
+        val blank = library.loadTranscript(id)?.videoId?.isBlank() ?: return false
+        if (!blank) checkedWords.add(id)
+        return blank
+    }
+
     /**
      * Reads a video's transcript, chapters and details from YouTube once, and keeps them. A second ask while
      * the first runs waits for the same answer. Returns null when it is known already (nothing to fetch).
@@ -641,7 +660,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
     suspend fun fetchVideo(id: String, force: Boolean = false, bulk: Boolean = false): app.marginalia.data.FetchResult? {
         val v = library.get(id) ?: return null
         val again = library.hasTranscript(id) && heardOnly(id)
-        if (!force && v.meta.published.isNotBlank() && library.hasTranscript(id) && !again) { if (!bulk) findAuthorSoon(id); return null }
+        val unchecked = !bulk && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { uncheckedWords(id) }
+        if (!force && v.meta.published.isNotBlank() && library.hasTranscript(id) && !again && !unchecked) { if (!bulk) findAuthorSoon(id); return null }
         val job = fetching.computeIfAbsent(id) {
             appScope.async(kotlinx.coroutines.Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
@@ -665,14 +685,20 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
                             chapters = if (r.chapters.isNotEmpty()) r.chapters else it.chapters,
                         )
                     }
-                    r.transcript?.let { library.saveTranscript(id, it) }
+                    // Words saved before the check are kept only when they are this video's: another video's go,
+                    // and any fixes you made to the right ones stay. See YouTube.recheck.
+                    val saved = if (unchecked) library.loadTranscript(id) else null
+                    val keep = YouTube.recheck(id, saved, r.transcript, r.otherAnswer, freshWins = again)
+                    if (keep == null && saved != null) library.dropTranscript(id)
+                    else if (keep != null && keep !== saved) library.saveTranscript(id, keep)
+                    if (keep?.videoId == id) checkedWords.add(id)
                     // A song with no captions and no lyrics anywhere: listen to it, when a transcript service is set up.
                     // A song whose old words were only heard, with nothing better online: listen again, the better way.
                     // Many videos at once (saving a playlist for offline) do only the cheap part: no listening, no
                     // author lookups, no AI. Those come when you open the video.
                     if (!bulk && r.transcript == null && (again || app.obsi.core.data.Lyrics.looksLikeMusic(r.meta.title, r.meta.channel, r.meta.description))) listenForWords(id, force = again)
                     if (!bulk) findAuthorSoon(id)
-                    r
+                    r.copy(transcript = keep)
                 } finally { fetching.remove(id) }
             }
         }
@@ -719,7 +745,8 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
     /** Listens to a video for its words, in the background, and keeps them as its transcript. */
     fun listenForWords(id: String, force: Boolean = false) {
         appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            app.marginalia.data.SongWords.listen(this@MarginaliaApp, id, force)?.let { library.saveTranscript(id, it) }
+            // Heard from this video's own sound: its words, checked.
+            app.marginalia.data.SongWords.listen(this@MarginaliaApp, id, force)?.let { library.saveTranscript(id, it.copy(videoId = id)) }
         }
     }
 
@@ -807,7 +834,7 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
 
     // ---------- the home-screen widgets (the work is in obsi-core) ----------
 
-    /** The videos Home lists under "Pick up where you left off", the one playing too. */
+    /** The videos Home lists under "Watching now", the one playing too. */
     override suspend fun recent(context: android.content.Context, n: Int) = shownVideos()
         .filter { !it.done && it.positionSec > 5 && it.resumeSec > 0.0 }
         .sortedByDescending { maxOf(it.playedAt, it.updatedAt) }.take(n)

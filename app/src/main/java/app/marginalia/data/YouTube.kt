@@ -26,6 +26,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import app.obsi.core.youtube.BotCheck
+import app.obsi.core.youtube.Restricted
+import app.obsi.core.youtube.YouTubeCheck
+import org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager
 import java.util.concurrent.TimeUnit
 
 class YouTubeException(message: String) : Exception(message)
@@ -35,6 +39,11 @@ data class FetchResult(
     val chapters: List<Chapter>,
     val transcript: TranscriptData?,
     val transcriptError: String?,
+    /**
+     * The captions of the video YouTube answered with instead of this one (it does that under a bot check), or
+     * null. Never shown: kept only so a transcript saved from them by an older version can be recognised and dropped.
+     */
+    val otherAnswer: TranscriptData? = null,
 )
 
 /**
@@ -56,7 +65,8 @@ class YouTube(private val settings: () -> AppSettings) {
     suspend fun preview(id: String): VideoMeta = coroutineScope {
         val player = async { runCatching { playerResponse(id, "ANDROID") }.getOrNull() }
         val oembed = async { runCatching { oembed(id) }.getOrNull() }
-        val p = player.await()
+        // Under a bot check YouTube may answer for another video: its title is not this one's.
+        val p = player.await()?.takeIf { answersFor(it, id) }
         val o = oembed.await()
         val details = p?.get("videoDetails") as? JsonObject
         val title = details?.str("title") ?: o?.first
@@ -75,29 +85,10 @@ class YouTube(private val settings: () -> AppSettings) {
     /** Everything: metadata, chapters, transcript. */
     suspend fun fetch(id: String): FetchResult = coroutineScope {
         val dateJob = async { runCatching { watchPageDate(id) }.getOrNull() }
-        var meta: VideoMeta? = null
-        var tracks: List<Track> = emptyList()
-        var playerError: String? = null
-        for (client in listOf("ANDROID", "IOS")) {
-            val resp = runCatching { playerResponse(id, client) }.getOrNull() ?: continue
-            val details = resp["videoDetails"] as? JsonObject
-            if (meta == null && details != null) {
-                meta = VideoMeta(
-                    id = id,
-                    title = details.str("title") ?: "",
-                    author = details.str("author") ?: "",
-                    channel = details.str("author") ?: "",
-                    description = details.str("shortDescription") ?: "",
-                    durationSec = details.str("lengthSeconds")?.toIntOrNull() ?: 0,
-                )
-            }
-            val found = captionTracks(resp)
-            if (found.isNotEmpty()) {
-                tracks = found
-                break
-            }
-            playerError = (resp["playabilityStatus"] as? JsonObject)?.str("reason")
-        }
+        val pick = pickAnswer(id) { client -> runCatching { playerResponse(id, client) }.getOrNull() }
+        var meta: VideoMeta? = pick.meta
+        val tracks = pick.tracks
+        val playerError = pick.error
         if (meta == null) {
             val o = runCatching { oembed(id) }.getOrNull()
                 ?: throw YouTubeException("Could not read that video. Check the link and your connection.")
@@ -133,7 +124,48 @@ class YouTube(private val settings: () -> AppSettings) {
                 error = null
             }
         }
-        FetchResult(finalMeta, parseChapters(finalMeta.description), transcript, error)
+        // Another video's captions, only to spot a wrong transcript saved before this check existed.
+        val other = pick.otherTracks.takeIf { it.isNotEmpty() }?.let { runCatching { downloadTrack(pickTrack(it, settings().captionLang)) }.getOrNull() }
+        // Stamped with the video it was fetched for: the phone refuses it for any other (see TranscriptData.isFor).
+        FetchResult(finalMeta, parseChapters(finalMeta.description), transcript?.copy(videoId = id), error, other)
+    }
+
+    /** What the player answers say about [id]: details, caption tracks and why there are none. */
+    internal class Pick(val meta: VideoMeta?, val tracks: List<Track>, val error: String?, val otherTracks: List<Track> = emptyList())
+
+    /**
+     * Asks each client in turn ([ask] gives its answer, or null) until one hands over captions.
+     * An answer for another video is skipped whole: under a bot check YouTube may answer the iPhone or Android
+     * client with a different video, and its captions then showed under this one (2.104: a Jack Neel podcast
+     * read with another guest's words). yt-dlp skips these answers the same way.
+     */
+    internal suspend fun pickAnswer(id: String, ask: suspend (String) -> JsonObject?): Pick {
+        var meta: VideoMeta? = null
+        var playerError: String? = null
+        var other: List<Track> = emptyList()
+        for (client in listOf("ANDROID", "IOS")) {
+            val resp = ask(client) ?: continue
+            if (!answersFor(resp, id)) {
+                if (other.isEmpty()) other = captionTracks(resp)
+                playerError = playerError ?: "YouTube answered with another video. Try again in a moment."
+                continue
+            }
+            val details = resp["videoDetails"] as? JsonObject
+            if (meta == null && details != null) {
+                meta = VideoMeta(
+                    id = id,
+                    title = details.str("title") ?: "",
+                    author = details.str("author") ?: "",
+                    channel = details.str("author") ?: "",
+                    description = details.str("shortDescription") ?: "",
+                    durationSec = details.str("lengthSeconds")?.toIntOrNull() ?: 0,
+                )
+            }
+            val found = captionTracks(resp)
+            if (found.isNotEmpty()) return Pick(meta, found, null, other)
+            playerError = (resp["playabilityStatus"] as? JsonObject)?.str("reason") ?: playerError
+        }
+        return Pick(meta, emptyList(), playerError, other)
     }
 
     /**
@@ -161,12 +193,9 @@ class YouTube(private val settings: () -> AppSettings) {
 
     /** Only the captions of [id], with no lyrics and no other tries. Also used by "Find the source". */
     internal suspend fun captionsOnly(id: String): TranscriptData? {
-        for (client in listOf("ANDROID", "IOS")) {
-            val resp = runCatching { playerResponse(id, client) }.getOrNull() ?: continue
-            val found = captionTracks(resp)
-            if (found.isNotEmpty()) return runCatching { downloadTrack(pickTrack(found, settings().captionLang)) }.getOrNull()
-        }
-        return null
+        val found = pickAnswer(id) { client -> runCatching { playerResponse(id, client) }.getOrNull() }.tracks
+        if (found.isEmpty()) return null
+        return runCatching { downloadTrack(pickTrack(found, settings().captionLang)) }.getOrNull()?.copy(videoId = id)
     }
 
     /** Captions that say nothing but "[Music]", "♪" and the like. */
@@ -177,7 +206,7 @@ class YouTube(private val settings: () -> AppSettings) {
 
     // ---------- player API ----------
 
-    private data class Track(val url: String, val lang: String, val auto: Boolean, val name: String)
+    internal data class Track(val url: String, val lang: String, val auto: Boolean, val name: String)
 
     private fun clientBody(client: String, id: String): Pair<String, Map<String, String>> {
         val s = settings()
@@ -235,13 +264,59 @@ class YouTube(private val settings: () -> AppSettings) {
             signedInRefusal = app.obsi.core.youtube.Restricted.reasonOf(resp)
             return@withContext null
         }
-        val sd = resp["streamingData"] as? JsonObject ?: return@withContext null
+        withUnlockedLinks(id, resp)
+    }
+
+    /** [resp] with every link in its streamingData unscrambled. Null when it has no streamingData. */
+    private fun withUnlockedLinks(id: String, resp: JsonObject): JsonObject? {
+        val sd = resp["streamingData"] as? JsonObject ?: return null
         fun unlocked(list: JsonElement?): JsonArray = JsonArray((list as? JsonArray).orEmpty().mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
             val url = unlockedUrl(id, o) ?: return@mapNotNull null
             JsonObject(o + ("url" to JsonPrimitive(url)))
         })
-        JsonObject(resp + ("streamingData" to JsonObject(sd + mapOf("adaptiveFormats" to unlocked(sd["adaptiveFormats"]), "formats" to unlocked(sd["formats"])))))
+        return JsonObject(resp + ("streamingData" to JsonObject(sd + mapOf("adaptiveFormats" to unlocked(sd["adaptiveFormats"]), "formats" to unlocked(sd["formats"])))))
+    }
+
+    // ---------- after "Check with YouTube" ----------
+
+    /** Set by the app: the cookies kept from "Check with YouTube", for videos YouTube held back with its bot check. */
+    @Volatile var check: YouTubeCheck? = null
+
+    /** The cookies to ask with after a bot check: the check page's, then the signed-in account's. Null when none. */
+    internal fun checkCookies(): String? = BotCheck.mergeCookies(check?.cookies(), account?.cookies())
+
+    /** Why YouTube refused the last try with the check's cookies, in its own words, or null. */
+    @Volatile var checkedRefusal: String? = null
+        private set
+
+    /**
+     * The player answer for [id] asked as [client] with the cookies YouTube's own page left after its check (and the
+     * account's session in them, if any). Links unscrambled like [signedInPlayer]. Null when no cookies are kept or
+     * YouTube still says no. The cookies go only to youtube.com and are never logged.
+     */
+    internal suspend fun checkedPlayer(id: String, client: BotCheck.Client): JsonObject? = withContext(Dispatchers.IO) {
+        checkedRefusal = null
+        val cookies = checkCookies() ?: return@withContext null
+        val visitor = check?.visitorData()
+        NewPipeBridge.ensureInit(http)
+        val sts = runCatching { YoutubeJavaScriptPlayerManager.getSignatureTimestamp(id) }.getOrNull()
+        val req = Request.Builder()
+            .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+            .post(BotCheck.playerBody(client, id, sts, visitor).toRequestBody("application/json".toMediaType()))
+            .apply { BotCheck.headers(client, cookies, visitor, System.currentTimeMillis() / 1000).forEach { (k, v) -> header(k, v) } }
+            .build()
+        val resp = http.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) { checkedRefusal = "HTTP ${r.code}"; return@withContext null }
+            runCatching { json.parseToJsonElement(r.body?.string().orEmpty()).jsonObject }.getOrNull()
+        } ?: return@withContext null
+        // Under a bot check YouTube may answer for another video: never its links.
+        if (!answersFor(resp, id)) { checkedRefusal = "not a bot check: answered with another video"; return@withContext null }
+        if (!Restricted.playable(resp)) {
+            checkedRefusal = Restricted.reasonOf(resp)
+            return@withContext null
+        }
+        withUnlockedLinks(id, resp)
     }
 
     /** One format's link, unscrambled: its signature put back, and its "n" parameter undone so it is not slowed down. */
@@ -396,6 +471,47 @@ class YouTube(private val settings: () -> AppSettings) {
     private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
     companion object {
+        /** The video a player answer is for, as YouTube says it, or null when it does not say. */
+        fun answerId(resp: JsonObject): String? =
+            ((resp["videoDetails"] as? JsonObject)?.get("videoId") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+
+        /** False when YouTube answered for a video other than [id]. An answer that names no video passes. */
+        fun answersFor(resp: JsonObject, id: String): Boolean = answerId(resp).let { it == null || it == id }
+
+        /**
+         * True when two transcripts are the words of the same video: a third of the three-word runs of the
+         * shorter one are in the other. Hand-fixed words, or hand-made against machine captions, still match;
+         * two different talks share almost none.
+         */
+        fun sameWords(a: TranscriptData, b: TranscriptData): Boolean {
+            fun runs(t: TranscriptData): Set<String> {
+                val w = t.cues.joinToString(" ") { it.text }.lowercase().split(Regex("""[^\p{L}\p{N}']+""")).filter { it.isNotEmpty() }
+                return w.windowed(3).mapTo(HashSet()) { it.joinToString(" ") }
+            }
+            val x = runs(a)
+            val y = runs(b)
+            if (x.isEmpty() || y.isEmpty()) return false
+            val small = if (x.size <= y.size) x else y
+            val big = if (small === x) y else x
+            return small.count { it in big } * 3 >= small.size
+        }
+
+        /**
+         * What the phone keeps for [id] after fetching it again; null keeps nothing. [saved] is what it had (a blank
+         * stamp: saved before the check), [fresh] the checked fetch, [other] the captions of the video YouTube
+         * answered with instead. Words that turn out to be another video's go. Unchecked words that match the
+         * fresh ones stay, with any fixes made to them, now marked checked; [freshWins] takes the fresh ones anyway.
+         * Unchecked words with nothing to compare stay as they are, to be checked on a later open.
+         */
+        fun recheck(id: String, saved: TranscriptData?, fresh: TranscriptData?, other: TranscriptData?, freshWins: Boolean = false): TranscriptData? = when {
+            saved == null || !saved.isFor(id) -> fresh
+            saved.videoId == id -> fresh ?: saved
+            other != null && sameWords(saved, other) -> fresh
+            fresh == null -> saved
+            freshWins || !sameWords(saved, fresh) -> fresh
+            else -> saved.copy(videoId = id)
+        }
+
         private val idPattern = Regex("^[A-Za-z0-9_-]{11}$")
 
         /** Pulls a video id out of any normal YouTube link, or a bare id. */

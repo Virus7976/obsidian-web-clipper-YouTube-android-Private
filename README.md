@@ -73,7 +73,7 @@
 
 | | |
 |---|---|
-| **Pick up where you left off** | Your last videos, newest first, with the time left. |
+| **Watching now** | Your last videos, newest first, with the time left. |
 | **Mark as done** | Tap the tick, swipe a row, or watch to the end. Undo is one tap away. |
 | **Queue and playlists** | Line up what is next, or import a YouTube playlist. |
 | **Channels and feed** | Follow channels and see what is new. |

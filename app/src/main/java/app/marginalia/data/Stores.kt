@@ -180,16 +180,29 @@ class Library(private val context: Context) :
 
     fun hasTranscript(id: String): Boolean = File(transcriptDir(), "$id.json").length() > 0
 
+    /** Refuses words fetched for another video: they never go in under this one. */
     fun saveTranscript(id: String, data: TranscriptData) {
+        if (!data.isFor(id)) return
         runCatching {
             // Written whole or not at all: a phone that dies mid-write never leaves half a transcript.
             StoreFiles.writeAtomic(File(transcriptDir(), "$id.json"), storeJson.encodeToString(TranscriptData.serializer(), data))
         }
     }
 
-    fun loadTranscript(id: String): TranscriptData? = runCatching {
-        storeJson.decodeFromString(TranscriptData.serializer(), File(transcriptDir(), "$id.json").readText())
-    }.getOrNull()
+    /** The words kept for [id]. A file that says it holds another video's words is dropped, so they are fetched again. */
+    fun loadTranscript(id: String): TranscriptData? {
+        val t = runCatching {
+            storeJson.decodeFromString(TranscriptData.serializer(), File(transcriptDir(), "$id.json").readText())
+        }.getOrNull() ?: return null
+        if (t.isFor(id)) return t
+        dropTranscript(id)
+        return null
+    }
+
+    /** Forgets the words kept for [id]; the next open fetches them again. */
+    fun dropTranscript(id: String) {
+        File(transcriptDir(), "$id.json").delete()
+    }
 }
 
 /** [list] with [videos] put in at the top, in their order, replacing any with the same id. */

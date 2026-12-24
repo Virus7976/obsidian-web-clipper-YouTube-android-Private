@@ -33,6 +33,9 @@ import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import app.obsi.core.youtube.BotCheck
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
@@ -79,6 +82,7 @@ fun userAgentFor(url: String, settings: AppSettings): String {
         "ANDROID_VR" -> "com.google.android.apps.youtube.vr.oculus/${settings.vrClientVersion.ifBlank { "1.62.27" }} (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
         "ANDROID" -> "com.google.android.youtube/${settings.androidClientVersion.ifBlank { "20.10.38" }} (Linux; U; Android 14) gzip"
         "IOS" -> "com.google.ios.youtube/${settings.iosClientVersion.ifBlank { "20.10.4" }} (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)"
+        "TVHTML5" -> BotCheck.Client.TV.userAgent
         else -> UA_FIREFOX
     }
 }
@@ -121,10 +125,22 @@ class StreamFinder(
     /** Set while looking up: some source said the video needs a signed-in account. */
     @Volatile private var restricted = false
 
+    /**
+     * True when the last lookup ran into YouTube's bot check ("Sign in to confirm you're not a bot") and no source
+     * could play the video, not even with the cookies kept from "Check with YouTube". The player offers that check.
+     */
+    @Volatile var needsCheck: Boolean = false
+        private set
+
+    /** Set while looking up: some source said YouTube wants its bot check. */
+    @Volatile private var botCheck = false
+
     fun candidates(id: String): Flow<Streams> = channelFlow {
         lastRefusal = null
         needsSignIn = false
+        needsCheck = false
         restricted = false
+        botCheck = false
         val found = java.util.concurrent.atomic.AtomicBoolean(false)
         val known = synchronized(recent) { recent[id] }
         if (known != null && System.currentTimeMillis() - known.first < KEEP_LINKS_MS) {
@@ -140,12 +156,23 @@ class StreamFinder(
         // A video YouTube plays only to signed-in people: asked as the signed-in account, before the community
         // servers. Not signed in: the community servers still get a try; if they fail too, the player says the
         // video needs a sign-in, with a Sign in button.
-        if (!found.get() && (restricted || app.obsi.core.youtube.Restricted.ofMessage(lastRefusal))) {
+        if (!found.get() && (restricted || botCheck || app.obsi.core.youtube.Restricted.ofMessage(lastRefusal))) {
             val account = yt.account
             if (account?.signedIn == true) {
                 checked("signedin") { fromSignedIn(id) }?.let { found.set(true); send(it) }
                 if (!found.get()) yt.signedInRefusal?.let { lastRefusal = it }
-            } else needsSignIn = true
+            } else if (!botCheck && !BotCheck.ofMessage(lastRefusal)) needsSignIn = true
+        }
+        // YouTube's bot check, or a video the account could not get: asked again with the cookies YouTube's own page
+        // left after "Check with YouTube" (and the account's session). Saved ones are tried every time, before the
+        // error shows, so a check passed once keeps working until YouTube asks again.
+        if (!found.get() && yt.checkCookies() != null) {
+            for (c in BotCheck.Client.entries) {
+                if (found.get()) break
+                checked("checked") { fromChecked(id, c) }?.let { found.set(true); send(it) }
+            }
+            if (!found.get()) checked("newpipe") { NewPipeBridge.withCookies(yt.checkCookies()) { fromNewPipe(id) } }?.let { found.set(true); send(it) }
+            if (!found.get()) yt.checkedRefusal?.takeIf { BotCheck.ofMessage(it) }?.let { lastRefusal = it }
         }
         // The community servers are slower. They are only asked when the quick sources are used up.
         for (base in runCatching { pipedInstances() }.getOrDefault(emptyList()).take(4)) {
@@ -156,6 +183,7 @@ class StreamFinder(
         }
         // Nothing played a video that needs the account, after a session that ended by itself: say so, with Sign in.
         if (!found.get() && needsSignIn) yt.account?.needed()
+        if (!found.get() && (botCheck || BotCheck.ofMessage(lastRefusal))) needsCheck = true
     }.flowOn(Dispatchers.IO).buffer(Channel.RENDEZVOUS)
 
     /** Looks a source up and keeps only the links that really play. A picture that fails is dropped; the sound still plays. */
@@ -201,16 +229,28 @@ class StreamFinder(
 
     private suspend fun fromClient(id: String, client: String): Streams? {
         val resp = yt.playerResponse(id, client)
+        // Under a bot check YouTube may answer for another video. Its links would play the wrong thing: skipped,
+        // and treated as the bot check, so the player offers "Check with YouTube".
+        if (!YouTube.answersFor(resp, id)) {
+            botCheck = true
+            if (lastRefusal == null) lastRefusal = ANSWERED_ANOTHER
+            return null
+        }
         val play = resp["playabilityStatus"] as? JsonObject
         if (play != null && play.str("status") != "OK") {
             play.str("reason")?.let { lastRefusal = it }
             if (app.obsi.core.youtube.Restricted.ofPlayer(resp)) restricted = true
+            if (BotCheck.needsCheck(play.str("status"), play.str("reason"))) botCheck = true
         }
         return pick(resp, client.lowercase())
     }
 
+    /** Asked as [client] with the cookies kept from "Check with YouTube" (see [YouTube.checkedPlayer]). */
+    private suspend fun fromChecked(id: String, client: BotCheck.Client): Streams? =
+        yt.checkedPlayer(id, client)?.let { pick(it, "checked-" + client.clientName.lowercase()) }
+
     /** The signed-in account's own player answer, with its links unscrambled (see [YouTube.signedInPlayer]). */
-    private suspend fun fromSignedIn(id: String): Streams? = yt.signedInPlayer(id)?.let { pick(it, "signedin") }
+    private suspend fun fromSignedIn(id: String): Streams? = yt.signedInPlayer(id)?.takeIf { YouTube.answersFor(it, id) }?.let { pick(it, "signedin") }
 
     /** The best sound, picture-and-sound and picture-only links in a player answer. */
     private fun pick(resp: JsonObject, via: String): Streams? {
@@ -249,6 +289,7 @@ class StreamFinder(
         } catch (e: Exception) {
             e.message?.takeIf { it.isNotBlank() }?.let { if (lastRefusal == null) lastRefusal = it }
             if (e is org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException || app.obsi.core.youtube.Restricted.ofMessage(e.message)) restricted = true
+            if (e is ReCaptchaException || BotCheck.ofMessage(e.message)) botCheck = true
             throw e
         }
         val audio = info.audioStreams
@@ -355,9 +396,27 @@ class StreamFinder(
     private fun JsonObject.num(k: String): Double? = (this[k] as? JsonPrimitive)?.doubleOrNull
 }
 
+/** Said for a player answer about another video. Has the bot-check words, so it counts as one ([BotCheck.ofMessage]). */
+private const val ANSWERED_ANOTHER = "YouTube answered with another video, as it does when it wants to check you are not a bot."
+
 /** Starts NewPipe Extractor once, using our own OkHttp for its network calls. */
 object NewPipeBridge {
     @Volatile private var started = false
+
+    /**
+     * Cookies from "Check with YouTube" for the lookup running on this thread only. NewPipe calls the downloader on
+     * the thread that asked, so other lookups (channels, search) never carry them.
+     */
+    private val cookies = ThreadLocal<String?>()
+
+    /** Runs [block] with [saved] cookies added to its YouTube player calls. */
+    fun <T> withCookies(saved: String?, block: () -> T): T {
+        cookies.set(saved)
+        try { return block() } finally { cookies.remove() }
+    }
+
+    /** True for the calls that ask YouTube for a video's links: the player API and the watch page. */
+    private fun isPlayerCall(url: String): Boolean = url.contains("/youtubei/v1/player") || url.contains("/watch?")
 
     @Synchronized
     fun ensureInit(http: OkHttpClient) {
@@ -375,6 +434,12 @@ object NewPipeBridge {
             request.headers().forEach { (name, values) ->
                 b.removeHeader(name)
                 values.forEach { v -> b.addHeader(name, v) }
+            }
+            // Only during a lookup with the check's cookies, and only to youtube.com's player calls.
+            val saved = cookies.get()
+            if (saved != null && isPlayerCall(request.url()) && BotCheck.isYouTubeHost(request.url().toHttpUrlOrNull()?.host)) {
+                val had = request.headers().entries.firstOrNull { it.key.equals("Cookie", ignoreCase = true) }?.value?.joinToString("; ")
+                BotCheck.mergeCookies(had, saved)?.let { b.header("Cookie", it) }
             }
             http.newCall(b.build()).execute().use { r ->
                 if (r.code == 429) throw org.schabi.newpipe.extractor.exceptions.ReCaptchaException("rate limited", request.url())

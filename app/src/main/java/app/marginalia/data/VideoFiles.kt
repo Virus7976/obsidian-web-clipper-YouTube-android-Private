@@ -250,8 +250,9 @@ class VideoFiles(private val yt: YouTube, private val settings: () -> AppSetting
     private suspend fun list(id: String, source: String): List<MediaFile> = when (source) {
         "newpipe" -> fromNewPipe(id)
         // Last: a video YouTube gives only to signed-in people, asked as the account (nothing when signed out).
-        "signedin" -> yt.signedInPlayer(id)?.let(::files).orEmpty()
-        else -> files(yt.playerResponse(id, source))
+        "signedin" -> yt.signedInPlayer(id)?.takeIf { YouTube.answersFor(it, id) }?.let(::files).orEmpty()
+        // Under a bot check YouTube may answer for another video: its files are not this one's.
+        else -> yt.playerResponse(id, source).takeIf { YouTube.answersFor(it, id) }?.let(::files).orEmpty()
     }
 
     private fun files(resp: JsonObject): List<MediaFile> {

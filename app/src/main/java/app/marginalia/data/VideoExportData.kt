@@ -25,19 +25,21 @@ object VideoExportData {
 
     /**
      * The transcript as paragraphs of about [every] seconds, each with its time, and a heading where each chapter
-     * starts. [lines] are the reader's lines ([YouTube.toLines]).
+     * starts. [lines] are the reader's lines ([YouTube.toLines]). Each change of voice starts a new paragraph,
+     * with the name in bold when it is known ([names], see [app.obsi.core.data.TranscriptTurns]).
      */
-    fun blocks(lines: List<app.obsi.core.data.Line>, chapters: List<Chapter>, every: Double = 30.0): List<ExportDoc.Block> {
+    fun blocks(lines: List<app.obsi.core.data.Line>, chapters: List<Chapter>, every: Double = 30.0, names: Map<String, String> = emptyMap()): List<ExportDoc.Block> {
         val sortedChapters = chapters.sortedBy { it.start }
         val out = ArrayList<ExportDoc.Block>()
         // Paragraphs never run across a chapter's start: each chapter's lines are made into paragraphs on their own.
+        // The voices are found over the whole video first, so they keep taking turns across chapters.
         val bounds = sortedChapters.map { it.start }
         fun chapterOf(t: Double): Int = bounds.indexOfLast { it <= t + 0.001 }
-        val groups = lines.sortedBy { it.start }.groupBy { chapterOf(it.start) }
+        val groups = ExportDoc.voicePieces(lines, names).groupBy { chapterOf(it.start) }
         val keys = groups.keys.sorted()
         for (k in keys) {
             if (k >= 0) sortedChapters[k].title.trim().takeIf { it.isNotEmpty() }?.let { out += ExportDoc.Block.Heading(it, 2) }
-            out += ExportDoc.timedParagraphs(groups.getValue(k).map { Captions.Line(it.start, it.end, it.text) }, every)
+            out += ExportDoc.timedPieces(groups.getValue(k), every)
         }
         return out
     }

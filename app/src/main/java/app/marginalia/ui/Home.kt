@@ -383,7 +383,7 @@ fun HomeScreen(
             state = listState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
                 top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp,
-                bottom = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() + if (visibleTabs.size > 1) 160.dp else 100.dp,
+                bottom = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding() + if (visibleTabs.size > 1) 160.dp else if (nowId != null) 140.dp else 100.dp,
             ),
         ) {
             // The page's name, large, like a title in Apple's apps. The tabs that change it are at the bottom.
@@ -433,7 +433,7 @@ fun HomeScreen(
 
             // First the thing you most likely came back for. One list, one shape: three rows you can scan, and the rest behind See all.
             if (browsing && resumeAll.isNotEmpty()) {
-                item("resume-label") { SectionHeader("Pick up where you left off", resumeAll.size, limit = 3) { page = "resume" } }
+                item("resume-label") { SectionHeader("Watching now", resumeAll.size, limit = 3) { page = "resume" } }
                 items(resumeAll.take(3), key = { "r" + it.meta.id }) { v ->
                     androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) {
                         // The same swipes as every video row: right for done, left to pin.
@@ -568,7 +568,7 @@ fun HomeScreen(
                 }
             }
             if (showLibrary && !inPlaylist && page != null && page != "videos") {
-                val pageTitle = when (page) { "playlists" -> "Playlists"; "resume" -> "Pick up where you left off"; else -> "Pinned" }
+                val pageTitle = when (page) { "playlists" -> "Playlists"; "resume" -> "Watching now"; else -> "Pinned" }
                 val pageCount = when (page) { "playlists" -> playlists.size; "resume" -> resumeAll.size; else -> pinned.size }
                 if (page != "playlists") item("page-head") { BackRow(pageTitle, { page = null }, "$pageCount") }
                 if (page == "playlists") {

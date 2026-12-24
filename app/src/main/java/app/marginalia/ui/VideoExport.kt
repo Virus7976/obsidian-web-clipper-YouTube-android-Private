@@ -31,6 +31,7 @@ import app.marginalia.data.VideoFiles
 import app.marginalia.data.YouTube
 import app.marginalia.obsidian.AutoClip
 import app.obsi.core.ObsiApp
+import app.obsi.core.data.SpeakerNames
 import app.obsi.core.data.TranscriptData
 import app.obsi.core.export.ChunkDownload
 import app.obsi.core.export.ExportDoc
@@ -84,7 +85,7 @@ fun VideoAnalyzeSheet(video: SavedVideo, transcript: TranscriptData?, onDismiss:
     // Null until the rows are made (a moment), so the sheet never opens on an empty list.
     val options by produceState<List<ExportOption>?>(null, shown, transcript, lineLength) {
         value = withContext(Dispatchers.Default) {
-            analyzeOptions(app, VideoExport.document(video, transcript?.cues.orEmpty(), lineLength), itemKey = "tube:${video.meta.id}")
+            analyzeOptions(app, VideoExport.document(video, transcript?.cues.orEmpty(), lineLength, SpeakerNames.get(app).of(video.meta.id)), itemKey = "tube:${video.meta.id}")
         }
     }
     options?.let { AnalyzeSheet(video.meta.title, it, onDismiss) }
@@ -99,7 +100,7 @@ fun VideoAnalyzePanel(video: SavedVideo, onBack: () -> Unit) {
     val options by produceState<List<ExportOption>?>(null, shown, lineLength) {
         value = withContext(Dispatchers.Default) {
             val cues = withContext(Dispatchers.IO) { app.library.loadTranscript(video.meta.id) }?.cues.orEmpty()
-            analyzeOptions(app, VideoExport.document(video, cues, lineLength), itemKey = "tube:${video.meta.id}")
+            analyzeOptions(app, VideoExport.document(video, cues, lineLength, SpeakerNames.get(app).of(video.meta.id)), itemKey = "tube:${video.meta.id}")
         }
     }
     val rows = options
@@ -202,7 +203,7 @@ internal object VideoExport {
 
         // ---- The transcript as a document, with the highlights marked in it
         val cues = words?.cues.orEmpty()
-        val doc = document(video, cues, lineLength)
+        val doc = document(video, cues, lineLength, SpeakerNames.get(app).of(video.meta.id))
         if (cues.isNotEmpty()) out += ExportOption.document(doc, group = "Transcript")
         if (video.highlights.any { it.text.isNotBlank() }) {
             val hl = doc.onlyHighlights()
@@ -242,12 +243,15 @@ internal object VideoExport {
         return out
     }
 
-    /** The transcript and highlights of [video] as one document: cover, chapters as headings, times as links. */
-    fun document(video: SavedVideo, cues: List<app.obsi.core.data.Cue>, lineLength: Int): ExportDoc {
+    /**
+     * The transcript and highlights of [video] as one document: cover, chapters as headings, times as links. Each
+     * change of voice starts a paragraph that says who speaks, with the [names] you gave the voices.
+     */
+    fun document(video: SavedVideo, cues: List<app.obsi.core.data.Cue>, lineLength: Int, names: Map<String, String> = emptyMap()): ExportDoc {
         val meta = video.meta
         val id = meta.id
         val lines = if (cues.isEmpty()) emptyList() else YouTube.toLines(cues, lineLength, video.chapters)
-        val body = if (lines.isEmpty()) emptyList() else listOf(ExportDoc.Block.Image(meta.thumb, alt = meta.title)) + VideoExportData.blocks(lines, video.chapters)
+        val body = if (lines.isEmpty()) emptyList() else listOf(ExportDoc.Block.Image(meta.thumb, alt = meta.title)) + VideoExportData.blocks(lines, video.chapters, names = names)
         return ExportDoc(
             title = meta.title.ifBlank { "YouTube video" },
             author = meta.author,
@@ -269,6 +273,8 @@ internal object VideoExport {
                 if (meta.durationSec > 0) put("duration", ExportNames.clock(meta.durationSec.toDouble()))
             },
             timeLink = { t -> youTubeLink(id, t) },
+            // In the app, a point a deep analysis found plays the video here at its second.
+            openAt = { t -> Links.watchLink(id, t) },
         ).markBody()
     }
 
