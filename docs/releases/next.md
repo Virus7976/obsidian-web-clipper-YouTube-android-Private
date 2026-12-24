@@ -1,0 +1,89 @@
+- Tag ideas only set up steps that can work: Gym plays your queue when you have no playlists, Kitchen reads Up next when you follow no podcasts, Study leaves out the course when you have none.
+- "Back to now" by the play controls shortens to fit instead of running into the Back 10 seconds button.
+- Open today's daily note from a tag never makes a second copy of the note.
+- With AI set up, ⋮ in the reader has its own Analyze… row: analyze your highlights, run a deep analysis or open past ones, one tap from the page.
+- When an analysis is ready to review, a ring shows on ⋮ and the row says Analysis ready to review; tapping it opens the review.
+- Search for analyze, deep or AI to find your analyses, or how to set AI up.
+- Analyses sits under More on Home, beside Highlights, with how many wait for review.
+- In Save and share, tap Select on a group (clips, chapters, files) to tick several, then Save them all in one go or Share them as one zip. All picks every one of the kind you ticked.
+- Hold a row in Save and share for its options: Save as, Rename, and for a clip, move its start or end a second at a time.
+- Save and share uses the share icon, so it no longer looks like Save audio for offline.
+- A library filter that hides everything now has a Clear the filter button.
+- An empty channel tab says to try another tab.
+- Deep analysis uses far fewer AI tokens: repeated caption lines are dropped, the shared part of each request is cached, and running it again reuses the parts that did not change.
+- Deep analysis runs wholly on the service you pick for big jobs, so DeepSeek on its own works; long DeepSeek answers no longer time out or go over its limits.
+- Everything a deep analysis finds is kept on the phone, so the same item never has to be analysed again.
+- Everything AI learns about an item is kept on the phone and in your vault (Obsi/ObsiTube/Knowledge), so it never has to read it again. The Clips plugin on the computer reads the same files.
+- What AI did: Settings › AI lists every AI job with what it was about, the model, tokens and cost, what it made, and Undo where it can be taken back.
+- Ask a question in search ("who is…", "what does … say about…"): answered from what you have read and watched, with numbered sources that open the right place. Save the answer as a note.
+- Search shows "Everything about X" for people, places and ideas AI found, across every item.
+- Analyze shows the model and about what it will cost before it runs, and how many parts were reused after.
+- Fewer AI calls: tags, fields and highlight context reuse what was already worked out.
+- Analysis notes now carry the video id and channel. Captions of other videos checked for quote sources are kept for 30 days, and your own videos' transcripts are used first.
+- The Analyze sheet no longer says Analyze twice.
+- With no highlights yet, the Analyze sheet still shows Analyze my highlights and says how to make one, so it is clear why only Deep analysis can run.
+- An item AI worked on (context, tags, fields) but never analysed shows What AI did in its Analyze rows, to see or undo what it made.
+- Hold an item in the library for Analyze… too (with AI set up), the same as ⋮ in the reader. It says when an analysis is running or ready to review.
+- Rename in Save and share starts with the words you added last time ("Lecture " before the name, say), so one tap names it the same way.
+- While picking in a Save and share group, All picks the kind you saved last time ("All MP4").
+- Every pick bar has All right in the bar, as in Save and share, instead of Select all inside ⋮.
+- On the Highlights page, hold a card for its options (the same menu as its ⋮), with Select several at the end. While picking, the bar says how many are picked and has All and None.
+- A hold on an action row in Save and share no longer opens an empty menu.
+- Hold a clip in Save and share to cut it in another quality YouTube has (360p to 1080p). The one you pick is used for clips from then on.
+- A note-only highlight counts for Analyze my highlights.
+- A playlist row says how many of its videos are done, and an empty playlist says how to add to it.
+- In Save and share, after you nudge a clip, pick another quality or rename a row, a tap saves the new file instead of opening the one saved before.
+- While picking in Save and share, TalkBack says whether each row is ticked.
+- Cancel on Save N stops before the next file starts.
+- With AI set up only for big jobs (DeepSeek on its own, say), Analyze my highlights and Ask work instead of saying to set up AI.
+- An item's knowledge file in the vault keeps one name, so a changed title never leaves a second, stale copy for Clips, and the file never grows past what Clips reads.
+- Ask's "who is…" answer quotes the item it lists first, and a saved answer whose question has a backslash or quotes keeps its properties in Obsidian.
+- A deep analysis no longer fails when AI quotes a very long passage written short with "…".
+- Search with AI results is quicker: what AI knows is read once, not on every letter.
+- Looking for where a quote is from: a moment offline no longer hides a video's captions for a month.
+- Hold a video in the library for a menu that opens out of the row: Play, Play next, Add to the playlist you used last (one tap, with Undo), Add to another playlist, Mark as done, Analyze (with AI set up), Save and share, More and Remove, with Select several last. The same order as in ObsiRead and ObsiLearn. ⋮ still opens the full sheet.
+- The playlist you add to most is first in Add to a playlist.
+- Each channel keeps the speed you last played it at: a talk channel at 1.5x, music at 1x.
+- The sleep timer you set last sits right after Off.
+- Highlights page: hold a clip row in Save and share to pick its quality (360p to 1080p), as for a whole video. The one picked is used next time.
+- A video row says how long it is, or how much is left once started. Queue rows do too, and Up next shows how long the whole queue plays.
+- A playlist row says how many are done ("30 videos · 12 done"); an empty one says how to fill it, and an empty folder says Empty folder.
+- An answer you asked for, found in another Obsi app's search, opens its Ask page in ObsiTube instead of an empty screen.
+- Settings: Saved audio shows how many are saved, YouTube account shows whether you are signed in, Playback shows Background on or off, and Obsi apps and plugins shows how many are installed.
+- Hold a video in the feed, on a channel page or in search for the same menu as in the library, opening out of the row. A video you have not kept yet is kept when a choice needs it, and in the feed the menu has Hide from the feed.
+- A video row's second line says how much is left (or how long it is) first, then highlights, then the channel, so the useful part is never cut off. Clipped is no longer on the row.
+- Rows in every list use the same dot between their parts.
+- A queue row says how long first, then the channel.
+- Settings: Movie quotes shows whether it is on and where subtitles come from; Shortcuts and skips shows how many are on and how many intros it skips.
+- A video's More page has What AI did for this when AI made or found anything for it. It opens What AI did for that video.
+- With the search box empty, your last 5 searches sit at the top. Tap one to search again, hold it to forget it (with Undo).
+- A search you only read the results of is remembered too when you close search, as long as it found something.
+- Hold a highlight under Latest highlights in search for the same menu as on the Highlights page: copy, share as a card, find the source, save and share, delete with Undo.
+- In search, a hold menu's Add to a playlist and Mark as done show Undo on the search sheet, not a short pop-up.
+- The app icon's Continue shortcut says what it opens: "Watch" and the video's name.
+- Opening a video from Continue, a widget or the notification puts the transcript at your place, not at the top.
+- When every video in a playlist is done, one row at the bottom opens the next playlist with something left, or puts this one in an Archive folder (with Undo).
+- Each playlist keeps its own scroll place: open it again and you are where you left off, and the library is where you left it.
+- Delete folder goes at once with Undo instead of asking first. No playlist in it is deleted.
+- With only one playlist, a video's hold menu offers Add to it in one tap.
+- The time under the title in the player shows only your place until the video's length is known, instead of "3:09 / 0:00", and never wraps onto two lines.
+- Pick up where you left off says how much is left the same way as other rows ("1 h 12 min left"), with highlights before the channel.
+- A video's sheet says how many times you watched it and whether it was clipped, under the channel.
+- In a video's sheet, Add to a playlist says where it is under the name ("In Talks", "Not in a playlist") instead of a cut-off name at the side.
+- An empty Queue shows only Nothing is waiting, without an Up next label over nothing.
+- Settings: Highlights shows the layout each highlight is written in (Quote, Callout, Bullet, Inline); Weekly note shows On or Off.
+- Pick up where you left off is now called Watching now.
+- In the player's top bar, when the running ObsiTime timer would squeeze the title, the timer stays as the ring round ⋮ and the title keeps its words.
+- Speaker changes show in the transcript: each new voice starts a new paragraph with a small mark in its colour, two colours taking turns, so a podcast reads as a dialogue.
+- Hold a speaker mark to name that voice: pick from the channel, the people in the title and description, or names you used before, or type one. The name goes on every turn of that voice; Name only this turn fixes one.
+- Movie subtitles show who speaks too: "- " dialogue dashes start a new line, and names like JOHN: or [Mary] show as the name. Hold one to name it, with the film's characters offered.
+- Copying or saving a highlight across a change of voice keeps each voice on its own line, with "Gary: " in front when you named that voice.
+- The transcript in your vault note and in Save and share starts a new paragraph at each change of voice, with the name in bold when you gave one. The >> marks are left out.
+- Settings › Reading › Show speaker changes turns it off.
+- Deep analysis now compiles what a video says by topic: everything said about one thing in one place, with time links to every spot it comes up, and each example says what it shows.
+- Deep analysis picks a layout for the kind of video: claims and support for a talk or podcast, steps and tools for a tutorial, ingredients and method for a recipe, concepts for a lesson, a short note for a song or sketch.
+- Deep analysis skips sponsor reads and lists them on one line, says who said what when speakers are known, and cuts long talks where a speaker starts.
+- The analysis review shows the topics; tap a time to jump there in the video.
+- A finished analysis has "Add to ObsiRead Books": the analysis becomes a book in ObsiRead, every point linked back to its time; adding it again replaces the old one and keeps your place.
+- A video never shows another video's transcript: when YouTube's bot check answers with a different video, its words are refused, and a wrong transcript saved before is found and replaced (or dropped) the next time you open the video.
+- When YouTube's bot check stops a video, the error has "Check with YouTube": YouTube's own page opens in a sheet, you play the video or sign in there yourself, and the app asks again with that page's cookies (kept locked on the phone, tried again before any error next time; Settings > YouTube account can forget them).
