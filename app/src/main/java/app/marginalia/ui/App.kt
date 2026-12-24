@@ -303,7 +303,8 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                                 intros.rules.size.takeIf { it > 0 }?.let { if (it == 1) "1 skip" else "$it skips" },
                             )
                             val settingsCtx = androidx.compose.ui.platform.LocalContext.current
-                            val moviesValue = remember { movieQuotesValue(settingsCtx) }
+                            val moviesResumed = rememberResumeCount()
+                            val moviesValue = remember(moviesResumed) { movieQuotesValue(settingsCtx) }
                             SettingsScreen(
                             onBack = { pop() },
                             onEditTemplate = { stack.add(Screen.Template(it)) },
