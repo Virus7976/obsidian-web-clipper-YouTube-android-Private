@@ -383,10 +383,14 @@ fun MoveToFolderSheet(ids: List<String>, onDismiss: () -> Unit) {
 
 /**
  * What you can do with one playlist or folder. [inside] is true when it was opened from inside the
- * playlist, where Open is not needed and picking videos is.
+ * playlist, where Open is not needed and picking videos is. [notice] shows a line with Undo on the screen
+ * below; with it, Delete folder goes at once (nothing in it is deleted, so Undo puts it all back) instead of asking.
  */
 @Composable
-fun PlaylistOptionsSheet(id: String, ui: PlaylistsUi, inside: Boolean, onOpen: (String) -> Unit, onPickVideos: () -> Unit, onDismiss: () -> Unit) {
+fun PlaylistOptionsSheet(
+    id: String, ui: PlaylistsUi, inside: Boolean, onOpen: (String) -> Unit, onPickVideos: () -> Unit, onDismiss: () -> Unit,
+    notice: ((String, () -> Unit) -> Unit)? = null,
+) {
     val app = LocalApp.current
     val nav = LocalNav.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -430,7 +434,24 @@ fun PlaylistOptionsSheet(id: String, ui: PlaylistsUi, inside: Boolean, onOpen: (
                         ListRow(Icons.Rounded.MoreHoriz, "More") { go("more") }
                     }
                     if (p.id != WATCH_LATER) GroupCard {
-                        ListRow(Icons.Rounded.Delete, if (p.folder) "Delete folder" else "Delete playlist", scheme.error) { go("delete") }
+                        ListRow(Icons.Rounded.Delete, if (p.folder) "Delete folder" else "Delete playlist", scheme.error) {
+                            if (p.folder && notice != null) {
+                                // Only the folder goes; what was in it moves up a level. Undo puts the folder back where it was, with the same things in it.
+                                val before = all
+                                val at = before.indexOfFirst { it.id == p.id }
+                                val kids = before.filter { it.parent == p.id }.map { it.id }.toSet()
+                                if (ui.folder == p.id) ui.folder = PlaylistTree.parentOf(all, p)
+                                app.playlists.deleteFolder(p.id)
+                                onDismiss()
+                                notice("Deleted ${p.title}") {
+                                    app.playlists.editAll { now ->
+                                        val back = now.filter { it.id != p.id }.map { if (it.id in kids) it.copy(parent = p.id) else it }.toMutableList()
+                                        back.add(at.coerceIn(0, back.size), p)
+                                        back
+                                    }
+                                }
+                            } else go("delete")
+                        }
                     }
                 }
                 "more" -> Column(

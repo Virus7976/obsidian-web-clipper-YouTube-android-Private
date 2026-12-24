@@ -281,12 +281,29 @@ fun HomeScreen(
         androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
             .collect { (i, o) -> if (query.isEmpty() && page == null && openPlaylist == null) tabPlaces[here] = i to o }
     }
+    // Each playlist keeps its own place: open it again and you are where you left it; back out and the library
+    // is where it was. Kept with the tabs' places, under "pl:" and the playlist's id.
+    var playlistPlaceKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(openPlaylist.orEmpty()) }
+    LaunchedEffect(openPlaylist) {
+        val now = openPlaylist.orEmpty()
+        if (playlistPlaceKey != now) {
+            playlistPlaceKey = now
+            if (query.isEmpty()) {
+                val back = if (now.isNotEmpty()) tabPlaces["pl:$now"] else tabPlaces[tab]
+                listState.scrollToItem(back?.first ?: 0, back?.second ?: 0)
+            }
+        }
+        if (now.isEmpty()) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (i, o) -> if (query.isEmpty() && openPlaylist == now) tabPlaces["pl:$now"] = i to o }
+    }
     var refreshing by remember { mutableStateOf(false) }
     val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     // Every way of marking a video lands here, so each one can be undone the same way.
     fun toggleDone(id: String) { app.toggleDone(id) }
-    DoneUndoHost(snackbar)
+    // While search is open its own notice line offers the Undo: this one is under the sheet.
+    DoneUndoHost(snackbar, on = !searchOpen)
     // A hold on a library row: a menu out of that row (VideoHoldMenu). One row's menu at a time.
     var holdId by remember { mutableStateOf<String?>(null) }
     var holdOpen by remember { mutableStateOf(false) }
@@ -509,6 +526,22 @@ fun HomeScreen(
                 onOptions = { plUi.optionsFor = it },
                 picked = plVideosPicked?.toSet(),
                 onPick = { id -> plVideosPicked = plVideosPicked?.let { if (id in it) it - id else it + id } },
+                onArchive = if (query.isNotBlank()) null else ({ id ->
+                    val before = app.playlists.all.value
+                    val was = before.firstOrNull { it.id == id }
+                    if (was != null) {
+                        app.playlists.editAll { PlaylistTree.archive(it, id, PlaylistTree.newFolderId(), System.currentTimeMillis()) }
+                        // The Archive folder, when this made it: Undo takes it away again while nothing else is in it.
+                        val made = PlaylistTree.archivedIn(app.playlists.all.value, id)?.id?.takeIf { f -> before.none { it.id == f } }
+                        openPlaylist = null
+                        scope.undoNotice(snackbar, "Moved ${was.title} to ${ListFinish.ARCHIVE}") {
+                            app.playlists.editAll { list ->
+                                list.map { if (it.id == id) it.copy(parent = was.parent) else it }
+                                    .filter { made == null || it.id != made || list.any { c -> c.parent == made && c.id != id } }
+                            }
+                        }
+                    }
+                }),
             )
             // The card above already shows this video, so it is not repeated here.
             val pinnedRow = pinned.filter { it.meta.id != resumeAll.firstOrNull()?.meta?.id }
@@ -646,6 +679,7 @@ fun HomeScreen(
                 onOpen = { openPlaylist = it },
                 onPickVideos = { plVideosPicked = emptyList() },
                 onDismiss = { plUi.optionsFor = null },
+                notice = { said, back -> scope.undoNotice(snackbar, said, back) },
             )
         }
         plUi.moving?.let { ids -> MoveToFolderSheet(ids, onDismiss = { plUi.moving = null; plUi.picked = null }) }
@@ -1087,12 +1121,14 @@ fun queueShown(queue: List<String>, videos: List<SavedVideo>): Int {
  * Put it on each screen that has a snackbar. Only one screen shows each change.
  */
 @Composable
-fun DoneUndoHost(snackbar: androidx.compose.material3.SnackbarHostState) {
+fun DoneUndoHost(snackbar: androidx.compose.material3.SnackbarHostState, on: Boolean = true) {
     val app = LocalApp.current
     val change by app.doneChanged.collectAsState()
     // Its own scope: taking the change (below) restarts the effect, and that must not take the notice away.
     val noticeScope = rememberCoroutineScope()
-    LaunchedEffect(change) {
+    LaunchedEffect(change, on) {
+        // Off while a sheet over this screen shows the notice on its own line.
+        if (!on) return@LaunchedEffect
         val c = change ?: return@LaunchedEffect
         // Made a while ago on a screen with no snackbar: too late to offer Undo.
         if (System.currentTimeMillis() - c.at > 3_000 || !app.doneChanged.compareAndSet(c, null)) return@LaunchedEffect

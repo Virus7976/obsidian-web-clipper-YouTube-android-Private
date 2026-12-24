@@ -721,6 +721,11 @@ fun LazyListScope.playlistsTab(
     /** Null when not picking videos. Otherwise the videos picked. */
     picked: Set<String>? = null,
     onPick: (String) -> Unit = {},
+    /**
+     * Puts a finished playlist away in the Archive folder. Set, a playlist whose every video is done ends with
+     * one row offering the next playlist with something left, or this. Null (while searching): no row.
+     */
+    onArchive: ((String) -> Unit)? = null,
 ) {
     val open = playlists.firstOrNull { it.id == openId }
     if (open == null) {
@@ -745,6 +750,24 @@ fun LazyListScope.playlistsTab(
             picked = picked?.let { v.meta.id in it },
             savingOnTrailing = picked == null,
         )
+    }
+    // Every video done: one row at the foot offers what comes next, never a dialog.
+    if (picked == null && onArchive != null && inList.isNotEmpty()) item("plv-finish") {
+        val offer = remember(playlists, videos, open.id) {
+            val kept = videos.associateBy { it.meta.id }
+            // Lists already put away are not offered as next.
+            val lists = PlaylistTree.lists(playlists).filter { it.id == open.id || PlaylistTree.archivedIn(playlists, it.id) == null }
+            ListFinish.offer(
+                lists.map { p -> ListFinish.Part(p.id, p.title, p.videoIds.filter { it in kept }) }, open.id, { kept[it]?.done == true },
+                canArchive = open.id != WATCH_LATER && PlaylistTree.archivedIn(playlists, open.id) == null,
+            )
+        }
+        if (offer != null) FinishRow(offer, inList.size, onClick = {
+            when (offer) {
+                is ListFinish.Offer.Next -> onOpenPlaylist(offer.id)
+                ListFinish.Offer.Archive -> onArchive?.invoke(open.id)
+            }
+        })
     }
 }
 

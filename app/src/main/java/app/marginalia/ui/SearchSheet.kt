@@ -57,9 +57,13 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -104,7 +108,9 @@ import androidx.compose.material.icons.rounded.PlayCircle
  *
  * Filters stay hidden until a colon is typed (`by:`, `tag:`, `is:new`, `after:7d`, `>20m`, see [LibrarySearch]);
  * then a row of hints unfolds under the box. The keyboard's search key opens the top result. With the box empty:
- * recent searches and what you opened from search lately, each one swipe from gone (with Undo).
+ * your last searches and what you opened from search lately, each one a hold or a swipe from gone (with Undo).
+ * A search you only read the results of is kept too, when the sheet closes. Undo for a hold menu's one-tap
+ * changes shows here, on the sheet's own notice line, not under it.
  * [startWith] opens it with words already in, like the last search (hold the search button).
  */
 @Composable
@@ -123,6 +129,11 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
     val savedOpens by SearchHistory.opens.collectAsState()
     val opens = savedOpens ?: SearchHistory.load(ctx)
     val undo = rememberSearchUndo()
+    // Notices with Undo show on the sheet itself: Home's line is hidden under it.
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    // Mark as done from a hold menu: "Marked as done · Undo" here.
+    DoneUndoHost(snackbar)
     // What the filters can be, from your own library: channels and tags you use most come first.
     val hintKeys = remember(videos) {
         SearchHints.standard(
@@ -168,6 +179,12 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
     val others = rememberOtherHits(if (sq.hasFilters) "" else words)
     val counts = all.groupingBy { it.kind }.eachCount()
     val shown = if (filter == null || counts[filter] == null) all else all.filter { it.kind == filter }
+    // The words typed when the sheet closes, while they found something: kept as a recent search.
+    val closing = remember { arrayOf("") }
+    closing[0] = if (shown.isNotEmpty() || others.isNotEmpty()) query else ""
+    DisposableEffect(Unit) {
+        onDispose { closing[0].takeIf { it.isNotBlank() }?.let { q -> app.settings.update { it.copy(recentSearches = SearchHistory.keepOnClose(it.recentSearches, q, found = true)) } } }
+    }
 
     fun open(h: Hit) {
         if (query.isNotBlank()) app.settings.update { it.copy(recentSearches = SearchHistory.addSearch(it.recentSearches, query)) }
@@ -192,11 +209,12 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
             id, holdOpen, onDismiss = { holdOpen = false }, onOpen = { nav.openVideo(it); onDismiss() },
             onSheet = { step -> actionsStep = step; actionsFor = id },
             onSelect = null,
-            notice = { said, _ -> android.widget.Toast.makeText(ctx, said, android.widget.Toast.LENGTH_SHORT).show() },
+            notice = { said, back -> scope.undoNotice(snackbar, said, back) },
         )
     }
 
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+        Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             SearchField(
                 query, { query = it; filter = null }, "Search videos, highlights, notes", Modifier.focusRequester(focus),
@@ -245,7 +263,7 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
                     undo = undo,
                     videosWithHighlights = videos,
                     onOpen = ::open,
-                    onHold = { actionsFor = it },
+                    snackbar = snackbar,
                 )
             } else if (shown.isEmpty() && others.isEmpty() && (sq.hasFilters || (!AnalyzeSearch.matches(words) && !knowledgeOffers(ctx, words))) && (sq.hasFilters || (!Meaning.offered(words) && !Dictionary.isWord(words)))) {
                 Text(
@@ -281,6 +299,8 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
                 }
             }
         }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding().padding(bottom = 8.dp)) { ObsiSnackbar(it) }
+        }
     }
     actionsFor?.let { id -> VideoActionsSheet(id, startStep = actionsStep, onDismiss = { actionsFor = null; actionsStep = null }) }
 }
@@ -306,9 +326,15 @@ private fun EmptyState(
     undo: SearchUndo,
     videosWithHighlights: List<app.marginalia.data.SavedVideo>,
     onOpen: (Hit) -> Unit,
-    onHold: (String) -> Unit,
+    snackbar: SnackbarHostState,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val app = LocalApp.current
+    // Outlives the rows: a deleted highlight's row goes, and its Undo must stay.
+    val scope = rememberCoroutineScope()
+    // A hold on a highlight opens the same menu as its card on the Highlights page, out of the row.
+    var heldKey by remember { mutableStateOf<String?>(null) }
+    var heldOpen by remember { mutableStateOf(false) }
     // The newest highlights, so the box is useful before you type anything.
     val latest = remember(videosWithHighlights) {
         videosWithHighlights.flatMap { v -> v.highlights.filter { it.text.isNotBlank() || it.note.isNotBlank() }.map { h -> v to h } }
@@ -342,7 +368,24 @@ private fun EmptyState(
                     style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant,
                 )
             }
-            items(latest.distinctBy { it.key }, key = { "l" + it.key }) { h -> HitRow(h, onLongClick = { onHold(h.videoId) }) { onOpen(h) } }
+            items(latest.distinctBy { it.key }, key = { "l" + it.key }) { h ->
+                Box {
+                    HitRow(h, onLongClick = { heldKey = h.key; heldOpen = true }) { onOpen(h) }
+                    if (heldKey == h.key) {
+                        val v = videosWithHighlights.firstOrNull { it.meta.id == h.videoId }
+                        val mark = v?.highlights?.firstOrNull { it.id == h.id }
+                        if (v != null && mark != null) HighlightHoldMenu(
+                            HighlightSource(v.meta.id, v.meta.title, v.meta.author, v.addedAt, v.highlights), mark, YouTube.formatTime(mark.startSec),
+                            expanded = heldOpen, onDismiss = { heldOpen = false },
+                            onRemove = { app.library.edit(v.meta.id) { x -> x.copy(highlights = x.highlights.filterNot { it.id == mark.id }) } },
+                            onRestore = { app.library.edit(v.meta.id) { x -> if (x.highlights.any { it.id == mark.id }) x else x.copy(highlights = x.highlights + mark) } },
+                            snackbar = snackbar,
+                            saveShare = { VideoExport.highlightOptions(app, v.meta.id, mark) },
+                            scope = scope,
+                        )
+                    }
+                }
+            }
         } else if (recent.isEmpty() && opens.isEmpty()) {
             item("none") {
                 Text(
