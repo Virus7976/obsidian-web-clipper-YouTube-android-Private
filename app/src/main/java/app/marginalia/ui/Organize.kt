@@ -70,6 +70,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -381,6 +382,11 @@ fun VideoActionsSheet(
                     ListRow(Icons.Rounded.Description, "Open note") { if (openVideoNote(ctx, app, v)) onDismiss() }
                     RowDivider()
                 }
+                // Everything AI made or found for this one, to see or undo. Only when there is something.
+                rememberAiDidFor("tube:$videoId")?.let { did ->
+                    ListRow(Icons.Rounded.AutoAwesome, "What AI did for this", subtitle = did) { AnalysisUi.openAiDid(ctx, "tube:$videoId"); onDismiss() }
+                    RowDivider()
+                }
                 // Category and tags: all the typing lives here, never on the first page.
                 if (inLib) {
                     ListRow(Icons.Rounded.Edit, "Edit details") { go("details") }
@@ -461,6 +467,10 @@ fun VideoActionsSheet(
  * What a hold on a library row opens: a menu growing out of the row ([LibraryHoldMenu]), in the same order as in
  * ObsiRead and ObsiLearn. Quick things are one tap, and "Add to" the playlist you used last is one tap with Undo
  * ([notice]). A deeper row opens the video's sheet at that step through [onSheet]; null opens its first page.
+ *
+ * [pending] is a video not kept yet (from the feed, a channel or search): its menu leaves out what needs a kept
+ * video (Mark as done, Analyze, Save and share), and anything that keeps it does so first. [onHide] puts
+ * "Hide from the feed" where Remove goes.
  */
 @Composable
 fun VideoHoldMenu(
@@ -471,12 +481,20 @@ fun VideoHoldMenu(
     onSheet: (String?) -> Unit,
     onSelect: (() -> Unit)?,
     notice: (String, () -> Unit) -> Unit,
+    pending: VideoMeta? = null,
+    onHide: (() -> Unit)? = null,
 ) {
     val app = LocalApp.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     val videos by app.library.videos.collectAsState()
     val playlists by app.playlists.all.collectAsState()
-    val v = videos.firstOrNull { it.meta.id == videoId } ?: return
+    val kept = videos.firstOrNull { it.meta.id == videoId }
+    val v = kept ?: pending?.takeIf { it.id == videoId }?.let { SavedVideo(meta = it) } ?: return
+    fun unreachable() = android.widget.Toast.makeText(ctx, "Could not reach YouTube. Try again.", android.widget.Toast.LENGTH_SHORT).show()
+    // A video not kept yet joins the library first (for a list), or the queue only (for Play next).
+    fun keep(block: () -> Unit) { if (kept != null) block() else scope.launch { if (app.addToLibrary(videoId)) block() else unreachable() } }
+    fun hold(block: () -> Unit) { if (kept != null) block() else scope.launch { if (app.holdForQueue(videoId)) block() else unreachable() } }
     // A private playlist is never named here, as in the playlist picker.
     val lists = PlaylistTree.lists(playlists.notPrivatePlaylists())
     val lastId = remember(expanded, playlists) { Usual.guess(ctx, Usual.LIST, lists.map { it.id }) }
@@ -486,22 +504,31 @@ fun VideoHoldMenu(
         expanded, onDismiss,
         open = HoldItem("Play", Icons.Rounded.PlayArrow) { onOpen(videoId) },
         playNext = HoldItem(QueueWords.next, Icons.AutoMirrored.Rounded.PlaylistPlay) {
-            // Nothing playing: "next" is now.
-            if (app.player.state.value.videoId == null) { app.queue.remove(videoId); onOpen(videoId) } else app.queue.playNext(videoId)
+            hold {
+                // Nothing playing: "next" is now.
+                if (app.player.state.value.videoId == null) { app.queue.remove(videoId); onOpen(videoId) } else app.queue.playNext(videoId)
+            }
         },
         addToLast = last?.let { p ->
             HoldItem("Add to ${p.title}", Icons.AutoMirrored.Rounded.PlaylistAdd) {
-                app.playlists.addVideo(p.id, videoId)
-                Usual.used(ctx, Usual.LIST, p.id)
-                notice("Added to ${p.title}") { app.playlists.removeVideo(p.id, videoId) }
+                keep {
+                    app.playlists.addVideo(p.id, videoId)
+                    Usual.used(ctx, Usual.LIST, p.id)
+                    notice("Added to ${p.title}") { app.playlists.removeVideo(p.id, videoId) }
+                }
             }
         },
-        addTo = HoldItem(if (last != null) "Add to another playlist…" else "Add to a playlist…", Icons.AutoMirrored.Rounded.PlaylistAdd) { onSheet("pick") },
-        done = HoldItem(if (v.done) "Mark as not done" else "Mark as done", Icons.Rounded.CheckCircle) { app.toggleDone(videoId) },
-        analyze = analyze, analyzeKey = "tube:$videoId", onAnalyze = { onSheet("analyze") },
-        saveShare = HoldItem("Save and share…", Icons.Rounded.IosShare) { onSheet("export") },
+        // The playlist step adds to the list only, so a video not kept yet is kept first.
+        addTo = HoldItem(if (last != null) "Add to another playlist…" else "Add to a playlist…", Icons.AutoMirrored.Rounded.PlaylistAdd) { keep { onSheet("pick") } },
+        done = if (kept == null) null else HoldItem(if (v.done) "Mark as not done" else "Mark as done", Icons.Rounded.CheckCircle) { app.toggleDone(videoId) },
+        analyze = if (kept == null) null else analyze, analyzeKey = "tube:$videoId", onAnalyze = { onSheet("analyze") },
+        saveShare = if (kept == null) null else HoldItem("Save and share…", Icons.Rounded.IosShare) { onSheet("export") },
         more = HoldItem("More…", Icons.Rounded.MoreHoriz) { onSheet(null) },
-        remove = HoldItem("Remove", Icons.Rounded.Delete, danger = true) { onSheet("remove") },
+        remove = when {
+            onHide != null -> HoldItem("Hide from the feed", Icons.Rounded.VisibilityOff) { onHide() }
+            kept != null -> HoldItem("Remove", Icons.Rounded.Delete, danger = true) { onSheet("remove") }
+            else -> null
+        },
         onSelect = onSelect,
     )
 }
@@ -921,10 +948,10 @@ fun QueueRow(
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            // Who, and how long it plays (or how much is left), so the queue's length reads at a glance.
+            // How long it plays (or how much is left), then who, so the queue's length reads at a glance.
             val time = if (v.done) null else RowLines.left(v.positionSec, v.meta.durationSec.toDouble()) ?: RowLines.length(v.meta.durationSec.toDouble())
             Text(
-                listOfNotNull(v.meta.author.takeIf { it.isNotBlank() }, time).joinToString("  ·  "),
+                RowLines.join(time, v.meta.author.takeIf { it.isNotBlank() }),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             OfflineBadge(v.meta.id, showSaving = !savingOnTrailing && !savingOnThumb)

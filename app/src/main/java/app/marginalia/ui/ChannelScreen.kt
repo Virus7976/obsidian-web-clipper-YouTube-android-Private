@@ -152,7 +152,11 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
             .onFailure { error = "Could not open that channel. Check your connection." }
     }
 
-    actionsFor?.let { id -> VideoActionsSheet(id, pending = actionsMeta, onSelect = { picked = listOf(id) }, onDismiss = { actionsFor = null }) }
+    var actionsStep by remember { mutableStateOf<String?>(null) }
+    actionsFor?.let { id -> VideoActionsSheet(id, pending = actionsMeta, onSelect = { picked = listOf(id) }, startStep = actionsStep, onDismiss = { actionsFor = null; actionsStep = null }) }
+    // A hold on a video row: the same menu as in the library, out of the row. One row's menu at a time.
+    var holdId by remember { mutableStateOf<String?>(null) }
+    var holdOpen by remember { mutableStateOf(false) }
     val queueOne: (String) -> Unit = { id ->
         scope.launch {
             if (app.holdForQueue(id)) app.queue.add(id)
@@ -189,6 +193,17 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
     val openOrPick: (String) -> Unit = { id -> if (picked != null) pickToggle(id) else nav.openVideo(id) }
     // Hold opens the video's actions, like everywhere; Select in there starts picking several.
     val holdOn: (ChannelVideo) -> Unit = { v -> if (picked != null) pickToggle(v.meta.id) else { actionsMeta = v.meta; actionsFor = v.meta.id } }
+    // A row opens its menu out of itself; a Short tile, too small for that, keeps the sheet.
+    val holdRow: (ChannelVideo) -> Unit = { v -> if (picked != null) pickToggle(v.meta.id) else { holdId = v.meta.id; holdOpen = true } }
+    val holdMenu: @Composable (ChannelVideo) -> Unit = { v ->
+        if (holdId == v.meta.id) VideoHoldMenu(
+            v.meta.id, holdOpen, onDismiss = { holdOpen = false }, onOpen = { nav.openVideo(it) },
+            onSheet = { step -> actionsMeta = v.meta; actionsStep = step; actionsFor = v.meta.id },
+            onSelect = { picked = listOf(v.meta.id) },
+            notice = { said, undo -> scope.undoNotice(snackbar, said, undo) },
+            pending = v.meta,
+        )
+    }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -308,9 +323,9 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
                             v, showChannel = false, saved = v.meta.id in inLibrary,
                             onOptions = { actionsMeta = v.meta; actionsFor = v.meta.id },
                             onQueue = { queueOne(v.meta.id) },
-                            onLongClick = { holdOn(v) },
+                            onLongClick = { holdRow(v) },
                             picked = picked?.let { v.meta.id in it },
-                        ) { openOrPick(v.meta.id) } }
+                        ) { openOrPick(v.meta.id) }; holdMenu(v) }
                     }
                     if (shown.isEmpty() && !more) item("none") {
                         Text(if (found.isNotEmpty()) "No video matches this filter." else if (query.isBlank()) "No videos found on this channel." else "No video matches \"$query\".", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -361,12 +376,12 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
                                 )
                             }
                             items(list, key = { "tv" + it.meta.id }) { v ->
-                                ChannelVideoRow(
+                                Box { ChannelVideoRow(
                                     v, showChannel = false, saved = v.meta.id in inLibrary,
                                     onOptions = { actionsMeta = v.meta; actionsFor = v.meta.id },
-                                    onLongClick = { holdOn(v) },
+                                    onLongClick = { holdRow(v) },
                                     picked = picked?.let { v.meta.id in it },
-                                ) { openOrPick(v.meta.id) }
+                                ) { openOrPick(v.meta.id) }; holdMenu(v) }
                             }
                         }
                     }

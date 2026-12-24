@@ -44,6 +44,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import app.marginalia.data.PlayerTricks
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -291,13 +292,25 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                         is Screen.Reader -> ReaderScreen(screen.id, onBack = { if (stack.last() == screen) pop() })
                         is Screen.Channel -> ChannelScreen(screen.url, onBack = { pop() })
                         is Screen.YtList -> YtPlaylistScreen(screen.id, onBack = { pop() })
-                        Screen.Settings -> { val account by app.account.state.collectAsState(); val savedAudio by app.audio.saved.collectAsState(); SettingsScreen(
+                        Screen.Settings -> { val account by app.account.state.collectAsState(); val savedAudio by app.audio.saved.collectAsState()
+                            // Each row says what it is set to, like Playback.
+                            val sentence by PlayerTricks.sentenceResume.collectAsState()
+                            val volume by PlayerTricks.volumeKeys.collectAsState()
+                            val intros by PlayerTricks.book.collectAsState()
+                            val tricksOn = listOf(sentence, volume).count { it }
+                            val tricksValue = RowLines.join(
+                                if (tricksOn > 0) "$tricksOn on" else "Off",
+                                intros.rules.size.takeIf { it > 0 }?.let { if (it == 1) "1 skip" else "$it skips" },
+                            )
+                            val settingsCtx = androidx.compose.ui.platform.LocalContext.current
+                            val moviesValue = remember { movieQuotesValue(settingsCtx) }
+                            SettingsScreen(
                             onBack = { pop() },
                             onEditTemplate = { stack.add(Screen.Template(it)) },
                             appPages = listOf(
-                                SettingsEntry("movies", "Movie quotes", "Mark quote button, subtitles", androidx.compose.material.icons.Icons.Rounded.Movie),
+                                SettingsEntry("movies", "Movie quotes", "Mark quote button, subtitles", androidx.compose.material.icons.Icons.Rounded.Movie, moviesValue),
                                 SettingsEntry("audio", "Saved audio", "Room it takes, remove", androidx.compose.material.icons.Icons.Rounded.Download, savedAudio.size.takeIf { it > 0 }?.toString() ?: "None"),
-                                SettingsEntry("tricks", "Shortcuts and skips", "Keyboard, volume keys, intros", Icons.Rounded.Keyboard),
+                                SettingsEntry("tricks", "Shortcuts and skips", "Keyboard, volume keys, intros", Icons.Rounded.Keyboard, tricksValue),
                                 SettingsEntry("youtube", "YouTube account", account.said.takeIf { account.signedIn || account.lost } ?: "Sign in to like videos and play restricted ones", Icons.Rounded.AccountCircle, if (account.signedIn) "Signed in" else "Not signed in"),
                             ),
                             onAppPage = { when (it) { "movies" -> stack.add(Screen.MovieSettings); "audio" -> stack.add(Screen.SavedAudio); "tricks" -> stack.add(Screen.PlayerTricks); "youtube" -> nav.openAccount(false) } },

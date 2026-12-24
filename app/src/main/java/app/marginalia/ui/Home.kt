@@ -463,6 +463,22 @@ fun HomeScreen(
                 onStartPick = { feedPicked = emptyList() },
                 onPlayAll = { list -> app.playAll(list)?.let(onOpen) },
                 unwatched = { app.unwatched(it) },
+                // A hold opens the same menu as a library row, out of the row; a video not kept yet is kept when a
+                // choice needs it.
+                onHold = holdIn("f"),
+                holdMenu = { id ->
+                    if (holdId == "f:$id") {
+                        val meta = feed.items.firstOrNull { it.meta.id == id }?.meta
+                        VideoHoldMenu(
+                            id, holdOpen, onDismiss = { holdOpen = false }, onOpen = onOpen,
+                            onSheet = { step -> actionsInPlaylist = false; actionsFromFeed = true; actionsMeta = meta; actionsStep = step; actionsFor = id },
+                            onSelect = { feedPicked = listOf(id) },
+                            notice = { said, undo -> scope.undoNotice(snackbar, said, undo) },
+                            pending = meta,
+                            onHide = { hideFromFeed(id) },
+                        )
+                    }
+                },
             )
             if (showQueue) queueTab(
                 queue = if (query.isBlank()) queue else queue.filter { id -> videoById[id]?.matchesQuery(query) == true },
@@ -948,15 +964,14 @@ internal fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onHold: ((String)
         )
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            val facts = listOfNotNull(
+            // Most useful first, since a long line is cut at the end: how much is left (or how long), then
+            // highlights, then the channel. Clipped lives in its sheet.
+            val facts = RowLines.join(
+                if (v.done) "Done" else RowLines.left(v.positionSec, v.meta.durationSec.toDouble()) ?: RowLines.length(v.meta.durationSec.toDouble()),
+                RowLines.highlights(v.highlights.size),
                 v.meta.author.takeIf { it.isNotBlank() },
-                // How long, or how much is left once started.
-                if (v.done) null else RowLines.left(v.positionSec, v.meta.durationSec.toDouble()) ?: RowLines.length(v.meta.durationSec.toDouble()),
-                v.highlights.size.takeIf { it > 0 }?.let { if (it == 1) "1 highlight" else "$it highlights" },
-                "Done".takeIf { v.done },
-                "Clipped".takeIf { v.clippedAt > 0 },
             )
-            if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (facts.isNotEmpty()) Text(facts, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // Saving shows as a ring on ⋮; the badge keeps Offline and Save failed.
             OfflineBadge(v.meta.id, showSaving = false)
         }
@@ -1038,7 +1053,7 @@ private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             Text(
-                listOf("${minutes.coerceAtLeast(1)} min left", v.meta.author).filter { it.isNotBlank() }.joinToString("  ·  "),
+                listOf("${minutes.coerceAtLeast(1)} min left", v.meta.author).filter { it.isNotBlank() }.joinToString(" · "),
                 Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
             )

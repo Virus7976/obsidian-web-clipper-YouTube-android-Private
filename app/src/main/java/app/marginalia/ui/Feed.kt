@@ -89,6 +89,9 @@ fun LazyListScope.feedTab(
     onHide: ((String) -> Unit)? = null,
     /** Checks for new videos now: a tap on the "Updated" line, for anyone who does not pull down. */
     onRefresh: (() -> Unit)? = null,
+    /** A hold on a row: opens [holdMenu] out of that row. Null opens [onOptions], the full sheet. */
+    onHold: ((String) -> Unit)? = null,
+    holdMenu: (@Composable (String) -> Unit)? = null,
 ) {
     if (subs.isEmpty()) {
         item("feed-empty") {
@@ -164,6 +167,7 @@ fun LazyListScope.feedTab(
         val mine = byId[v.meta.id]
         val frac = if (mine != null && v.meta.durationSec > 0) (mine.positionSec / v.meta.durationSec).toFloat().coerceIn(0f, 1f) else 0f
         // Swipe right to queue it, left to hide it from the feed (with Undo). Off while picking several.
+        Box {
         SwipeRow(
             start = SwipeAction("Queue", Icons.AutoMirrored.Rounded.PlaylistAdd) { onQueue(v.meta.id) },
             end = onHide?.let { hide -> SwipeAction("Hide", Icons.Rounded.VisibilityOff) { hide(v.meta.id) } },
@@ -175,10 +179,12 @@ fun LazyListScope.feedTab(
             progress = frac,
             onOptions = { onOptions(v.meta.id) }, onQueue = { onQueue(v.meta.id) },
             // Hold opens the video's actions, like everywhere; Select in there starts picking several.
-            onLongClick = { if (picked != null) onPick(v.meta.id) else onOptions(v.meta.id) },
+            onLongClick = { if (picked != null) onPick(v.meta.id) else (onHold ?: onOptions)(v.meta.id) },
             onChannel = v.channelUrl.takeIf { it.isNotBlank() && picked == null }?.let { url -> { onOpenChannel(url) } },
             picked = picked?.let { v.meta.id in it },
         ) { if (picked != null) onPick(v.meta.id) else onOpenVideo(v.meta.id) }
+        }
+        holdMenu?.invoke(v.meta.id)
         }
     }
 }

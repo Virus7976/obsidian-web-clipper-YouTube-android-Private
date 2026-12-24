@@ -137,6 +137,10 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
     val words = sq.text.trim()
     /** Hold on a video's row opens its actions, like everywhere. */
     var actionsFor by remember { mutableStateOf<String?>(null) }
+    var actionsStep by remember { mutableStateOf<String?>(null) }
+    // A hold on a kept video's row opens the library's menu out of the row; anything else opens its sheet.
+    var holdKey by remember { mutableStateOf<String?>(null) }
+    var holdOpen by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     LaunchedEffect(Unit) { sheet.awaitOpen(); runCatching { focus.requestFocus() } }
@@ -180,6 +184,16 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
             HitKind.Channel -> nav.openChannel(h.ref)
         }
         onDismiss()
+    }
+
+    fun hold(key: String, id: String) { if (videos.any { it.meta.id == id }) { holdKey = key; holdOpen = true } else actionsFor = id }
+    val holdMenu: @Composable (String, String) -> Unit = { key, id ->
+        if (holdKey == key) VideoHoldMenu(
+            id, holdOpen, onDismiss = { holdOpen = false }, onOpen = { nav.openVideo(it); onDismiss() },
+            onSheet = { step -> actionsStep = step; actionsFor = id },
+            onSelect = null,
+            notice = { said, _ -> android.widget.Toast.makeText(ctx, said, android.widget.Toast.LENGTH_SHORT).show() },
+        )
     }
 
     SmoothSheet(onDismissRequest = onDismiss, sheetState = sheet) {
@@ -258,14 +272,17 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
                     if (!sq.hasFilters) lookUpWord(words)
                     // Keys must never repeat, or the list crashes: the same word twice in one caption line is two hits.
                     items(shown.distinctBy { it.key }, key = { it.key }) { h ->
-                        HitRow(h, onLongClick = h.videoId.takeIf { it.isNotEmpty() }?.let { id -> { actionsFor = id } }) { open(h) }
+                        Box {
+                            HitRow(h, onLongClick = h.videoId.takeIf { it.isNotEmpty() }?.let { id -> { hold(h.key, id) } }) { open(h) }
+                            if (h.videoId.isNotEmpty()) holdMenu(h.key, h.videoId)
+                        }
                     }
                     otherAppsResults(others, words)
                 }
             }
         }
     }
-    actionsFor?.let { id -> VideoActionsSheet(id, onDismiss = { actionsFor = null }) }
+    actionsFor?.let { id -> VideoActionsSheet(id, startStep = actionsStep, onDismiss = { actionsFor = null; actionsStep = null }) }
 }
 
 private fun kindLabel(k: HitKind) = when (k) {
@@ -376,7 +393,7 @@ private fun HitRow(h: Hit, onLongClick: (() -> Unit)? = null, onClick: () -> Uni
                     )
                 }
                 Text(
-                    h.title + if (h.subtitle.isNotBlank()) "  ·  " + h.subtitle else "",
+                    h.title + if (h.subtitle.isNotBlank()) " · " + h.subtitle else "",
                     style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
                 )

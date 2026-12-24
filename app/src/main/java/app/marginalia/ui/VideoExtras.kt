@@ -87,7 +87,7 @@ private fun CommentRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                listOfNotNull(if (c.pinned) "Pinned" else null, c.author, c.ago.takeIf { it.isNotBlank() }).joinToString("  ·  "),
+                listOfNotNull(if (c.pinned) "Pinned" else null, c.author, c.ago.takeIf { it.isNotBlank() }).joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium,
                 color = if (c.byOwner) scheme.primary else scheme.onSurfaceVariant,
             )
@@ -102,7 +102,7 @@ private fun CommentRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (c.likes > 0) Text("${countText(c.likes)} likes", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
                 if (c.replies > 0) {
-                    if (c.likes > 0) Text("  ·  ", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                    if (c.likes > 0) Text(" · ", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
                     val label = if (repliesOpen) "Hide replies" else "${countText(c.replies)} ${if (c.replies == 1) "reply" else "replies"}"
                     if (onReplies != null) Text(
                         label, style = MaterialTheme.typography.labelSmall, color = scheme.primary,
