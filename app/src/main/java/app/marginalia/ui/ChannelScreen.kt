@@ -382,7 +382,7 @@ fun ChannelScreen(url: String, onBack: () -> Unit) {
                             )
                         }
                         load.videos.isEmpty() && load.playlists.isEmpty() -> item("tnone") {
-                            Text("Nothing here yet.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("This channel has nothing here yet. Try another tab.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

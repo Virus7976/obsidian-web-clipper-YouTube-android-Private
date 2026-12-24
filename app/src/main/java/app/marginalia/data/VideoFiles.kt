@@ -83,11 +83,17 @@ data class MediaPicks(
      * downloads only its own seconds. Null when YouTube gave no index.
      */
     val clip: MediaQuality? = null,
+    /** Every height a clip can be cut in, one each, low to high (the same kind of file as [clip]). */
+    val clipChoices: List<MediaQuality> = emptyList(),
 ) {
     val isEmpty: Boolean get() = muxed == null && qualities.isEmpty() && m4a == null && opus == null
 
     /** Every file the rows use, to check and size them. */
-    val files: List<MediaFile> get() = (listOfNotNull(muxed?.video, m4a, opus, clip?.video) + qualities.flatMap { listOfNotNull(it.video, it.audio) }).distinctBy { it.url }
+    val files: List<MediaFile> get() = (listOfNotNull(muxed?.video, m4a, opus, clip?.video) + qualities.flatMap { listOfNotNull(it.video, it.audio) } +
+        clipChoices.map { it.video }).distinctBy { it.url }
+
+    /** The clip quality of [height], else the default [clip]. */
+    fun clipAt(height: Int?): MediaQuality? = height?.let { h -> clipChoices.firstOrNull { it.height == h } } ?: clip
 
     /** The picks with only the files in [ok], sized from it. A row whose file does not work is left out. */
     fun keep(ok: Map<String, Long>): MediaPicks {
@@ -98,7 +104,7 @@ data class MediaPicks(
             val a = audio.sized() ?: return null
             return copy(video = v, audio = a)
         }
-        return MediaPicks(muxed?.sized(), qualities.mapNotNull { it.sized() }, m4a?.sized(), opus?.sized(), clip?.sized())
+        return MediaPicks(muxed?.sized(), qualities.mapNotNull { it.sized() }, m4a?.sized(), opus?.sized(), clip?.sized(), clipChoices.mapNotNull { it.sized() })
     }
 
     companion object {
@@ -107,6 +113,9 @@ data class MediaPicks(
 
         /** The picture height clips aim for: sharp on a phone, a few megabytes for a short clip. */
         const val CLIP_HEIGHT = 720
+
+        /** The heights a clip can be picked in (each is checked once, so only the useful ones). */
+        val CLIP_HEIGHTS = listOf(360, 480, 720, 1080)
 
         /**
          * Picks what to offer from a video's [files]. Sound: the original track (a dub only when there is no
@@ -145,7 +154,13 @@ data class MediaPicks(
                     ?: ok.minWithOrNull(compareBy<MediaFile>({ it.height }, { -it.bitrate }))
                 v?.let { MediaQuality(it.height, it, sound, MediaJoin.Container.Mp4) }
             }
-            return MediaPicks(muxed, qualities, m4a, opus, clip)
+            // Every height YouTube offers for clips, so a clip can be cut sharper or smaller (hold its row).
+            val clipChoices = m4a?.takeIf { it.index != null && clip != null }?.let { sound ->
+                pictures.filter {
+                    it.index != null && it.height in CLIP_HEIGHTS && !isAv1(it.kind) && MediaJoin.container(it.kind, sound.kind, sdk) == MediaJoin.Container.Mp4
+                }.groupBy { it.height }.toSortedMap().map { (h, vs) -> MediaQuality(h, vs.maxBy { it.bitrate }, sound, MediaJoin.Container.Mp4) }
+            }.orEmpty()
+            return MediaPicks(muxed, qualities, m4a, opus, clip, clipChoices)
         }
 
         private fun isAv1(kind: String) = kind.lowercase().let { "av01" in it || it == "av1" }

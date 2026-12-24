@@ -1,6 +1,7 @@
 package app.marginalia.ui
 
 import app.marginalia.data.LikedList
+import app.obsi.core.export.AnalysesHomeRow
 import app.obsi.core.phone.Haptics
 import app.obsi.core.ui.PrivateMovies
 import app.obsi.core.ui.notPrivatePlaylists
@@ -544,7 +545,13 @@ fun HomeScreen(
                 } else if (shown.isEmpty() && !searching && libraryVideos.all { it.pinned } && !filter.active) {
                     item("all-pinned") { Text("Everything here is pinned. Tap See all above.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 } else if (shown.isEmpty()) {
-                    item("none") { Text(if (searching) "Nothing matches \"$query\"." else "Nothing matches this filter.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    item("none") {
+                        // A filter that hides everything says so, with the one way out right there.
+                        Column(Modifier.padding(24.dp)) {
+                            Text(if (searching) "Nothing matches \"$query\"." else "Nothing matches this filter.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (!searching && filter.active) androidx.compose.material3.TextButton(onClick = { filter = LibraryFilter() }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("Clear the filter") }
+                        }
+                    }
                 } else if (libPicked != null) {
                     val pickedSet = libPicked.orEmpty().toSet()
                     items(shown, key = { "p" + it.meta.id }) { v ->
@@ -586,6 +593,8 @@ fun HomeScreen(
                         )
                     }
                     if (savedCount > 0) ListRow("Highlights", icon = Icons.Rounded.BorderColor, value = glanceCount(savedCount), onClick = nav.openHighlights)
+                    // What AI made (deep analyses), next to what you highlighted. Only once there is one.
+                    AnalysesHomeRow()
                     // Shows once there is something liked, or a YouTube account to read likes from.
                     if (likedCount > 0 || signedIn) ListRow("Liked", icon = Icons.Rounded.ThumbUp, value = glanceCount(likedCount), onClick = nav.openLiked)
                     StatsRow(nav.openStats)

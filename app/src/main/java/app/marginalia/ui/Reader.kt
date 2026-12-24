@@ -1,6 +1,9 @@
 package app.marginalia.ui
 import app.marginalia.player.NEEDS_SIGN_IN
 import app.marginalia.data.PlayerTricks
+import app.obsi.core.export.AnalyzeMenuItem
+import app.obsi.core.export.AnalyzeState
+import app.obsi.core.export.rememberAnalyzeState
 import app.obsi.core.player.IntroLearn
 import app.obsi.core.player.PlayerKeys
 import app.obsi.core.player.ReadPlace
@@ -96,7 +99,7 @@ import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -262,6 +265,12 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     var showPlayback by remember { mutableStateOf(false) }
     var showComments by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
+    // ⋮ › Analyze…: only with AI set up, and only when there are words or highlights to read.
+    var showAnalyze by remember { mutableStateOf(false) }
+    val analyze = rememberAnalyzeState(
+        "tube:$videoId", video.meta.title,
+        available = !transcript?.cues.isNullOrEmpty() || video.highlights.any { it.text.isNotBlank() },
+    )
     var menu by remember { mutableStateOf(false) }
     var headerHidden by remember { mutableStateOf(false) }
     // The player folds into one row while you read, so the text gets the screen.
@@ -670,6 +679,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 timeSuggest = if (playing) TimeClient.suggestion("Watching", video.meta.author.ifBlank { video.meta.title }, null) else null,
                 peekBusy = searching || editingId != null,
                 backTo = backTo,
+                menuRing = analyze == AnalyzeState.Ready,
             ) {
                 // Quick buttons you pick, then what is about the video, as a short list. The menu is the core's ActionMenu.
                 val nav = LocalNav.current
@@ -741,9 +751,11 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 // The video, its sound, clips, the transcript as a file, captions, a .obsi file: one sheet.
                 MenuItem(
                     text = { Text("Save and share…") },
-                    leadingIcon = { Icon(Icons.Rounded.Download, null) },
+                    leadingIcon = { Icon(Icons.Rounded.IosShare, null) },
                     onClick = { menu = false; showExport = true },
                 )
+                // Deep analysis, one tap from ⋮ instead of inside Save and share. Its name says when it is ready.
+                analyze?.let { st -> AnalyzeMenuItem(st, "tube:$videoId") { menu = false; showAnalyze = true } }
                 Group()
                 // Speed, sleep timer and loop live in one sheet, so they are one row here.
                 MenuItem(
@@ -1111,6 +1123,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     if (showActions) VideoActionsSheet(videoId, onDismiss = { showActions = false })
     if (showExport) VideoExportSheet(video, onDismiss = { showExport = false }, transcript = transcript,
         atSec = if (ps.value.videoId == videoId) ps.value.positionSec else video.positionSec)
+    if (showAnalyze) VideoAnalyzeSheet(video, transcript, onDismiss = { showAnalyze = false })
     if (showPlayback) PlaybackSheet(app.player, onDismiss = { showPlayback = false })
     if (showKeys) ShortcutsSheet(onDismiss = { showKeys = false })
     fixing?.let { (a, b, words) ->

@@ -36,7 +36,10 @@ import app.obsi.core.export.ChunkDownload
 import app.obsi.core.export.ExportDoc
 import app.obsi.core.export.ExportNames
 import app.obsi.core.export.ExportOption
+import app.obsi.core.export.ExportPrefs
 import app.obsi.core.export.analyzeOptions
+import app.obsi.core.export.AnalyzeSheet
+import app.obsi.core.export.AnalyzePanel
 import app.obsi.core.export.ExportPanel
 import app.obsi.core.export.ExportPictures
 import app.obsi.core.export.ExportSave
@@ -67,6 +70,42 @@ fun VideoExportSheet(
     SmoothSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false), origin = origin) {
         VideoExportPanel(video, onBack = null, transcript = transcript, atSec = atSec)
     }
+}
+
+/**
+ * The Analyze sheet for one video, from the reader's ⋮ › Analyze…: just the analysis rows (your highlights, deep
+ * analysis, past analyses), without the files. The transcript document is made off the main thread.
+ */
+@Composable
+fun VideoAnalyzeSheet(video: SavedVideo, transcript: TranscriptData?, onDismiss: () -> Unit) {
+    val app = LocalApp.current
+    val lineLength = app.settings.state.value.lineLength
+    val shown = listOf(video.meta, video.highlights, video.tags, video.chapters)
+    // Null until the rows are made (a moment), so the sheet never opens on an empty list.
+    val options by produceState<List<ExportOption>?>(null, shown, transcript, lineLength) {
+        value = withContext(Dispatchers.Default) {
+            analyzeOptions(app, VideoExport.document(video, transcript?.cues.orEmpty(), lineLength), itemKey = "tube:${video.meta.id}")
+        }
+    }
+    options?.let { AnalyzeSheet(video.meta.title, it, onDismiss) }
+}
+
+/** The same Analyze rows as a step of the hold menu, with [onBack]. The words are read from the phone. */
+@Composable
+fun VideoAnalyzePanel(video: SavedVideo, onBack: () -> Unit) {
+    val app = LocalApp.current
+    val lineLength = app.settings.state.value.lineLength
+    val shown = listOf(video.meta, video.highlights, video.tags, video.chapters)
+    val options by produceState<List<ExportOption>?>(null, shown, lineLength) {
+        value = withContext(Dispatchers.Default) {
+            val cues = withContext(Dispatchers.IO) { app.library.loadTranscript(video.meta.id) }?.cues.orEmpty()
+            analyzeOptions(app, VideoExport.document(video, cues, lineLength), itemKey = "tube:${video.meta.id}")
+        }
+    }
+    val rows = options
+    // A thin line while the words are read, not "Nothing to save here yet".
+    if (rows == null) Box(Modifier.fillMaxWidth().height(120.dp)) { LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopCenter)) }
+    else AnalyzePanel(video.meta.title, rows, onBack)
 }
 
 /** What [VideoExportSheet] shows, for a step inside another sheet (the hold menu), with [onBack] as its back arrow. */
@@ -218,13 +257,15 @@ internal object VideoExport {
             kind = "video",
             app = ObsiApp.Tube.title,
             blocks = body,
-            highlights = video.highlights.filter { it.text.isNotBlank() }.sortedBy { it.startSec }.map { h ->
+            highlights = video.highlights.filter { it.text.isNotBlank() || it.note.isNotBlank() }.sortedBy { it.startSec }.map { h ->
                 ExportDoc.Mark.of(h, place = YouTube.formatTime(h.startSec), timed = true, link = Links.watchLink(id, h.startSec))
             },
             tags = video.tags,
             link = Links.watchLink(id),
             properties = buildMap {
-                if (meta.uploader.isNotBlank() && meta.uploader != meta.author) put("channel", meta.uploader)
+                // What the video is, so its notes, its analysis and its knowledge file can always be traced to it.
+                put("video", id)
+                meta.uploader.ifBlank { meta.author }.takeIf { it.isNotBlank() }?.let { put("channel", it) }
                 if (meta.durationSec > 0) put("duration", ExportNames.clock(meta.durationSec.toDouble()))
             },
             timeLink = { t -> youTubeLink(id, t) },
@@ -247,12 +288,19 @@ internal object VideoExport {
         val ranged = picks?.clip
         val full = picks?.muxed ?: picks?.qualities?.firstOrNull { it.container == MediaJoin.Container.Mp4 }
         if (ranged != null || full != null) {
-            val streams = ranged?.let { q -> q.audio?.let { a -> listOf(stream(finder, id, q.video), stream(finder, id, a)) } }.orEmpty()
-            rows += ExportOption.rangeClip(
-                "clip-${h.id}-mp4", "$label (MP4)", about, "mp4", from, to, streams,
-                whole = if (full == null) null else wholeOf(finder, id, full, "c${h.id}"),
-                wholeBytes = full?.bytes, name = clipName, group = "Clips",
-            )
+            // Hold the row to cut it in another quality YouTube has; the one you pick is used next time too.
+            val heights = picks?.clipChoices.orEmpty().map { "${it.height}p" }
+            fun mp4(q: MediaQuality?): ExportOption {
+                val streams = q?.let { c -> c.audio?.let { a -> listOf(stream(finder, id, c.video), stream(finder, id, a)) } }.orEmpty()
+                val row = ExportOption.rangeClip(
+                    "clip-${h.id}-mp4", if (q != null && heights.size >= 2) "$label (MP4, ${q.height}p)" else "$label (MP4)", about, "mp4", from, to, streams,
+                    whole = if (full == null) null else wholeOf(finder, id, full, "c${h.id}"),
+                    wholeBytes = full?.bytes, name = clipName, group = "Clips",
+                )
+                return if (q == null || heights.size < 2) row
+                else row.withQualities(heights, "${q.height}p") { s -> mp4(picks?.clipAt(s.removeSuffix("p").toIntOrNull())) }
+            }
+            rows += mp4(ranged)
         }
         val sound = picks?.m4a
         when {
@@ -294,7 +342,7 @@ internal object VideoExport {
             val label = VideoExportData.clipLabel(h, meta.durationSec)
             val about = VideoExportData.clipAbout(h.text)
             val clipName = "$title ${ExportNames.clock(from).replace(':', '.')}"
-            val real = LazyRows { clipRows(finder, videoId, title, h, meta.durationSec, if (cached != null && it == "m4a") null else finder.find(videoId), cached) }
+            val real = LazyRows(app) { clipRows(finder, videoId, title, h, meta.durationSec, if (cached != null && it == "m4a") null else finder.find(videoId), cached) }
             out += real.row("clip-${h.id}-mp4", "$label (MP4)", about, "mp4", clipName)
             out += real.row("clip-${h.id}-m4a", "$label (M4A)", about, "m4a", clipName)
         }
@@ -312,7 +360,7 @@ internal object VideoExport {
      * Rows whose real form is known only once the video's files are found: each keeps its name and place in the
      * sheet, and finds its real row (by id) when the sheet asks its size or it runs.
      */
-    private class LazyRows(private val make: suspend (ext: String) -> List<ExportOption>) {
+    private class LazyRows(private val context: Context, private val make: suspend (ext: String) -> List<ExportOption>) {
         fun row(rowId: String, label: String, about: String, ext: String, name: String) = ExportOption(
             rowId, label, about, Icons.Rounded.ContentCut, ext, name = name, group = "Clip",
             measureLine = suspend { real(rowId, ext)?.let { r -> r.measureLine?.invoke() ?: r.size } },
@@ -321,7 +369,11 @@ internal object VideoExport {
             r.write(ctx, o, progress)
         }
 
-        private suspend fun real(rowId: String, ext: String): ExportOption? = make(ext).firstOrNull { it.id == rowId }
+        /** The real row, in the quality you picked last time for its kind (Save and share remembers it). */
+        private suspend fun real(rowId: String, ext: String): ExportOption? = make(ext).firstOrNull { it.id == rowId }?.let { r ->
+            val q = ExportPrefs.quality(context, r.ext)?.takeIf { it in r.qualities && it != r.quality }
+            q?.let { r.requality?.invoke(it) } ?: r
+        }
     }
 
     private fun kbps(f: MediaFile): String = if (f.bitrate > 0) ". ${f.bitrate / 1000} kbps" else ""

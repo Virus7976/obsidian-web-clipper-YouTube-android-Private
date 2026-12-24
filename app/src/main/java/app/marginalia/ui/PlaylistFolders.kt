@@ -226,7 +226,7 @@ fun LazyListScope.playlistsPage(
         when {
             searching -> Text("Nothing matches \"$query\".", Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             here != null -> EmptyState(androidx.compose.material.icons.Icons.Rounded.Folder, "This folder is empty", "Hold a playlist and tap Move to put it here.")
-            else -> EmptyState(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.PlaylistPlay, "No playlists yet", "Tap + to make one, or paste a YouTube playlist link in Add.")
+            else -> EmptyState(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.PlaylistPlay, "No playlists yet", "Hold a video and tap Add to a playlist. Or paste a YouTube playlist link in Add.")
         }
     }
     items(nodes, key = { "plp" + it.id }) { p ->

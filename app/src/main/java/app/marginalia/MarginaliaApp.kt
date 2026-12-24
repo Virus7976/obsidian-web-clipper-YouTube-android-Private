@@ -134,8 +134,10 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
             .take(max)
 
     /** A video's captions, to check where a quote is said in it. */
+    // A video in the library has its transcript on the phone already: no need to ask YouTube again.
     override suspend fun captionsOf(videoId: String): List<app.obsi.core.data.Cue>? =
-        runCatching { youtube.captionsOnly(videoId)?.cues }.getOrNull()?.takeIf { it.isNotEmpty() }
+        runCatching { library.loadTranscript(videoId)?.cues }.getOrNull()?.takeIf { it.isNotEmpty() }
+            ?: runCatching { youtube.captionsOnly(videoId)?.cues }.getOrNull()?.takeIf { it.isNotEmpty() }
 
     /** A highlight picked in search: the reader scrolls to it when it opens. Video id and second. */
     val pendingSeek = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, Double>?>(null)

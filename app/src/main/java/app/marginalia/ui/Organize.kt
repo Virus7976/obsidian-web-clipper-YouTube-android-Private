@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Share
@@ -114,6 +115,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import app.obsi.core.export.AnalyzeListRow
+import app.obsi.core.export.rememberAnalyzeState
 
 val LibrarySorts = listOf(
     "recent" to "Recent",
@@ -323,7 +326,13 @@ fun VideoActionsSheet(
                 ListRow(Icons.Rounded.Share, "Share") { shareVideoLink(ctx, v.meta.title, videoId, at); onDismiss() }
                 RowDivider()
                 // The video, its sound, the transcript as a file and more, saved to the phone or sent.
-                ListRow(Icons.Rounded.Download, "Save and share…") { go("export") }
+                ListRow(Icons.Rounded.IosShare, "Save and share…", subtitle = "Video, sound, clips, transcript and more") { go("export") }
+                // With AI set up: Analyze, as in the reader's ⋮.
+                val analyze = rememberAnalyzeState("tube:$videoId", v.meta.title, available = inLib)
+                if (analyze != null) {
+                    RowDivider()
+                    AnalyzeListRow(analyze, "tube:$videoId") { go("analyze") }
+                }
                 RowDivider()
                 ListRow(Icons.Rounded.MoreHoriz, "More") { go("more") }
             }
@@ -413,6 +422,7 @@ fun VideoActionsSheet(
                 }
             }
         }
+        "analyze" -> VideoAnalyzePanel(v, onBack = { back() })
         "export" -> VideoExportPanel(
             v, onBack = { back() },
             atSec = if (app.player.state.value.videoId == videoId) app.player.state.value.positionSec else v.positionSec,
@@ -637,7 +647,7 @@ fun LazyListScope.playlistsTab(
     if (open == null) {
         if (playlists.isEmpty()) {
             item("pl-empty") {
-                EmptyState(Icons.AutoMirrored.Rounded.PlaylistPlay, "No playlists yet", "Tap New playlist, or tap Add and paste a YouTube playlist link.")
+                EmptyState(Icons.AutoMirrored.Rounded.PlaylistPlay, "No playlists yet", "Hold a video and tap Add to a playlist. Or paste a YouTube playlist link in Add.")
             }
         }
         items(playlists, key = { "pl" + it.id }) { p -> PlaylistRow(p, videos) { onOpenPlaylist(p.id) } }
@@ -645,6 +655,9 @@ fun LazyListScope.playlistsTab(
     }
     item("pl-head") { PlaylistHeader(open, onBack = { onOpenPlaylist(null) }, onOptions = { onOptions(open.id) }) }
     val inList = playlistVideos(open, videos)
+    if (inList.isEmpty()) item("plv-empty") {
+        EmptyState(Icons.AutoMirrored.Rounded.PlaylistPlay, "This playlist is empty", "Hold a video and tap Add to a playlist. Or pick several, then Add to a playlist.")
+    }
     items(inList, key = { "plv" + it.meta.id }) { v ->
         QueueRow(
             v, onClick = { if (picked != null) onPick(v.meta.id) else onOpenVideo(v.meta.id) },
@@ -665,7 +678,12 @@ private fun PlaylistRow(p: Playlist, videos: List<SavedVideo>, onClick: () -> Un
         PlaylistThumb(p, videos, Modifier.width(116.dp))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(p.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            Text(videoCount(p.videoIds.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // How far through it you are, not just how big it is.
+            val done = remember(p.videoIds, videos) { val ids = p.videoIds.toHashSet(); videos.count { it.meta.id in ids && it.done } }
+            Text(
+                videoCount(p.videoIds.size) + if (done > 0) " · $done done" else "",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
