@@ -1,0 +1,9 @@
+- Fixed a crash in the player when the video panel changed size (2.103.0).
+- For a note: Undo now takes back only the For tag, so tags you added after it stay.
+- NFC tags: Ideas. Desk, Bed, Car, Gym, Study, Book, Kitchen and Morning are ready to use in one tap, made only from what your apps can do, then you can change anything.
+- NFC tags: an idea guesses for you. Desk picks your own Work path, Study your Study path and last course, Gym your gym path and the playlist you played last. It asks one thing at most.
+- NFC tags: a new tag offers the ideas as soon as you hold it to the phone. More menu: Start from an idea.
+- NFC tags: move a tap or a choice up or down. The next tap still does what it would have.
+- NFC tags: new step Open today's daily note, made from your template when today has none yet.
+- NFC tags: new step Play a playlist, picked from your playlists, with Shuffle.
+- Back to now now sits on the time under the title (and on the time by the seek bar): it turns accent with ⌖; tap it to go back. The floating dot is gone.
