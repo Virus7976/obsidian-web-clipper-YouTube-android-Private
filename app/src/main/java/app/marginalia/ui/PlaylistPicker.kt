@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import app.obsi.core.data.Omni
 import app.obsi.core.data.Playlist
 import app.obsi.core.data.PlaylistTree
+import app.obsi.core.data.Usual
 import app.obsi.core.ui.ListRow
 import app.obsi.core.ui.SearchField
 import app.obsi.core.ui.SheetHeader
@@ -65,7 +66,13 @@ fun PlaylistPickPanel(
     // A private playlist is not offered: its name would show.
     val all = app.playlists.all.collectAsState().value.notPrivatePlaylists()
     var query by remember { mutableStateOf("") }
-    val lists = remember(all) { PlaylistTree.lists(all) }
+    // The playlist you add to most comes first, so the usual pick is the first row.
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val lists = remember(all) {
+        val l = PlaylistTree.lists(all)
+        val usual = Usual.guess(ctx, Usual.LIST, l.map { it.id })
+        if (usual == null) l else l.sortedByDescending { it.id == usual }
+    }
     val shown = remember(lists, query) { matchPlaylists(lists, query) }
     val typed = query.trim()
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).imePadding().navigationBarsPadding()) {
@@ -93,7 +100,7 @@ fun PlaylistPickPanel(
                     subtitle = listOf(if (p.videoIds.isEmpty()) "Empty" else videoCount(p.videoIds.size), PlaylistTree.where(all, p.id))
                         .filter { it.isNotEmpty() }.joinToString(" · "),
                     icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                    onClick = { onPick(p) },
+                    onClick = { if (!picked(p)) Usual.used(ctx, Usual.LIST, p.id); onPick(p) },
                     trailing = if (inIt) ({ Icon(Icons.Rounded.Check, "In this playlist", Modifier.padding(end = 8.dp), tint = MaterialTheme.colorScheme.primary) }) else null,
                 )
             }

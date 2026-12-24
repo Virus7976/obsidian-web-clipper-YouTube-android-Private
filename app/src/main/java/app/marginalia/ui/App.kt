@@ -291,14 +291,14 @@ fun AppRoot(app: MarginaliaApp, incomingLink: String?, onLinkConsumed: () -> Uni
                         is Screen.Reader -> ReaderScreen(screen.id, onBack = { if (stack.last() == screen) pop() })
                         is Screen.Channel -> ChannelScreen(screen.url, onBack = { pop() })
                         is Screen.YtList -> YtPlaylistScreen(screen.id, onBack = { pop() })
-                        Screen.Settings -> { val account by app.account.state.collectAsState(); SettingsScreen(
+                        Screen.Settings -> { val account by app.account.state.collectAsState(); val savedAudio by app.audio.saved.collectAsState(); SettingsScreen(
                             onBack = { pop() },
                             onEditTemplate = { stack.add(Screen.Template(it)) },
                             appPages = listOf(
                                 SettingsEntry("movies", "Movie quotes", "Mark quote button, subtitles", androidx.compose.material.icons.Icons.Rounded.Movie),
-                                SettingsEntry("audio", "Saved audio", "Room it takes, remove", androidx.compose.material.icons.Icons.Rounded.Download),
+                                SettingsEntry("audio", "Saved audio", "Room it takes, remove", androidx.compose.material.icons.Icons.Rounded.Download, savedAudio.size.takeIf { it > 0 }?.toString() ?: "None"),
                                 SettingsEntry("tricks", "Shortcuts and skips", "Keyboard, volume keys, intros", Icons.Rounded.Keyboard),
-                                SettingsEntry("youtube", "YouTube account", account.said.takeIf { account.signedIn || account.lost } ?: "Sign in to like videos and play restricted ones", Icons.Rounded.AccountCircle),
+                                SettingsEntry("youtube", "YouTube account", account.said.takeIf { account.signedIn || account.lost } ?: "Sign in to like videos and play restricted ones", Icons.Rounded.AccountCircle, if (account.signedIn) "Signed in" else "Not signed in"),
                             ),
                             onAppPage = { when (it) { "movies" -> stack.add(Screen.MovieSettings); "audio" -> stack.add(Screen.SavedAudio); "tricks" -> stack.add(Screen.PlayerTricks); "youtube" -> nav.openAccount(false) } },
                         ) }

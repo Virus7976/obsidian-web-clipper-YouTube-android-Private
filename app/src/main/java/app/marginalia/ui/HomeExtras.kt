@@ -117,11 +117,14 @@ fun BoxScope.PixelIndicator(state: PullToRefreshState, refreshing: Boolean, char
 /** Two cards per row. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun VideoGridRow(pair: List<SavedVideo>, onOpen: (String) -> Unit, onMore: (String) -> Unit) {
+fun VideoGridRow(pair: List<SavedVideo>, onOpen: (String) -> Unit, onMore: (String) -> Unit, holdMenu: @Composable (String) -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         pair.forEach { v ->
+          // The hold menu grows out of this card.
+          androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+            holdMenu(v.meta.id)
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).combinedClickable(onLongClick = { onMore(v.meta.id) }) { onOpen(v.meta.id) },
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).combinedClickable(onLongClick = { onMore(v.meta.id) }) { onOpen(v.meta.id) },
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 AsyncImage(
@@ -133,6 +136,7 @@ fun VideoGridRow(pair: List<SavedVideo>, onOpen: (String) -> Unit, onMore: (Stri
                 Text(v.meta.author, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (v.done) DoneBadge()
             }
+          }
         }
         if (pair.size == 1) Spacer(Modifier.weight(1f))
     }

@@ -143,6 +143,8 @@ class MainActivity : ComponentActivity() {
 
     /** Another Obsi app asked to open one of our videos, at a highlight. */
     private fun openFrom(intent: Intent?) {
+        // An answer you asked for, from another app's search: its Ask page.
+        if (Links.takeAsk(this, intent)) return
         val id = intent?.getStringExtra(Links.EXTRA_OPEN_ID) ?: return
         val at = intent.getStringExtra(Links.EXTRA_OPEN_AT)?.toDoubleOrNull() ?: -1.0
         intent.removeExtra(Links.EXTRA_OPEN_ID)

@@ -287,6 +287,19 @@ fun HomeScreen(
     // Every way of marking a video lands here, so each one can be undone the same way.
     fun toggleDone(id: String) { app.toggleDone(id) }
     DoneUndoHost(snackbar)
+    // A hold on a library row: a menu out of that row (VideoHoldMenu). One row's menu at a time.
+    var holdId by remember { mutableStateOf<String?>(null) }
+    var holdOpen by remember { mutableStateOf(false) }
+    var actionsStep by remember { mutableStateOf<String?>(null) }
+    val hold: (String) -> Unit = { holdId = it; holdOpen = true }
+    val holdMenu: @Composable (String) -> Unit = { id ->
+        if (holdId == id) VideoHoldMenu(
+            id, holdOpen, onDismiss = { holdOpen = false }, onOpen = onOpen,
+            onSheet = { step -> actionsInPlaylist = false; actionsStep = step; actionsFor = id },
+            onSelect = if (openPlaylist == null && videos.any { it.meta.id == id && it.inLibrary }) ({ page = "videos"; libPicked = listOf(id) }) else null,
+            notice = { said, undo -> scope.undoNotice(snackbar, said, undo) },
+        )
+    }
     /** Hides a feed video, with Undo. From its menu or a swipe. */
     fun hideFromFeed(id: String) {
         app.feed.hide(id)
@@ -399,7 +412,8 @@ fun HomeScreen(
                 items(resumeAll.take(3), key = { "r" + it.meta.id }) { v ->
                     androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) {
                         // The same swipes as every video row: right for done, left to pin.
-                        SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { ContinueRow(v, onMoreVideo, ::toggleDone) { onOpen(v.meta.id) } }
+                        SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { ContinueRow(v, onMoreVideo, ::toggleDone, onHold = hold) { onOpen(v.meta.id) } }
+                        holdMenu(v.meta.id)
                     }
                 }
             }
@@ -484,7 +498,7 @@ fun HomeScreen(
             if (browsing && pinnedRow.isNotEmpty()) {
                 item("pinned-label") { SectionHeader("Pinned", pinned.size, limit = 3) { page = "pinned" } }
                 // The same row as every list here: one shape to read, three at most, the rest behind See all.
-                items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v -> SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { VideoRow(v, onMoreVideo) { onOpen(v.meta.id) } } }
+                items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box { SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { VideoRow(v, onMoreVideo, onHold = hold) { onOpen(v.meta.id) } }; holdMenu(v.meta.id) } }
             }
             if (browsing && playlists.isNotEmpty()) {
                 // The top level only: a folder is one card, and opens the Playlists page inside it.
@@ -511,12 +525,12 @@ fun HomeScreen(
                     if (list.isEmpty()) item("page-none") {
                         val why = when {
                             query.isNotBlank() -> "Nothing here matches."
-                            page == "pinned" -> "Nothing is pinned. Press and hold an item, then tap Pin to the top."
+                            page == "pinned" -> "Nothing is pinned. Swipe an item left to pin it, or tap its ⋮ and More."
                             else -> "Nothing to pick up. Items you started show here."
                         }
                         Text(why, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    items(list, key = { "pg" + it.meta.id }) { v -> SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { VideoRow(v, onMoreVideo) { onOpen(v.meta.id) } } }
+                    items(list, key = { "pg" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box { SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { VideoRow(v, onMoreVideo, onHold = hold) { onOpen(v.meta.id) } }; holdMenu(v.meta.id) } }
                 }
             }
 
@@ -559,9 +573,9 @@ fun HomeScreen(
                         QueueRow(v, onClick = toggle, onLongClick = toggle, picked = v.meta.id in pickedSet, savingOnThumb = true)
                     }
                 } else when (settings.libraryLayout) {
-                    "grid" -> items(shown.chunked(2), key = { "g" + it.first().meta.id }) { pair -> VideoGridRow(pair, onOpen, more) }
-                    "compact" -> items(shown, key = { "c" + it.meta.id }) { v -> VideoCompactRow(v, onOpen, more) }
-                    else -> items(shown, key = { "v" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { VideoRow(v, more) { onOpen(v.meta.id) } } } }
+                    "grid" -> items(shown.chunked(2), key = { "g" + it.first().meta.id }) { pair -> VideoGridRow(pair, onOpen, hold, holdMenu) }
+                    "compact" -> items(shown, key = { "c" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box { VideoCompactRow(v, onOpen, hold); holdMenu(v.meta.id) } }
+                    else -> items(shown, key = { "v" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { VideoRow(v, more, onHold = hold) { onOpen(v.meta.id) } }; holdMenu(v.meta.id) } }
                 }
             }
 
@@ -644,6 +658,7 @@ fun HomeScreen(
             VideoActionsSheet(
                 id, inPlaylist = actionsInPlaylist, pending = actionsMeta,
                 onHide = if (actionsFromFeed && showFeed) ({ hideFromFeed(id) }) else null,
+                startStep = actionsStep,
                 // Hold opens this sheet everywhere; picking several starts from its Select row.
                 onSelect = when {
                     actionsFromFeed && showFeed -> ({ feedPicked = listOf(id) })
@@ -651,7 +666,7 @@ fun HomeScreen(
                     showLibrary && openPlaylist == null && (page == null || page == "videos") && videos.any { it.meta.id == id && it.inLibrary } -> ({ page = "videos"; libPicked = listOf(id) })
                     else -> null
                 },
-                onDismiss = { actionsFor = null; actionsFromFeed = false; actionsMeta = null },
+                onDismiss = { actionsFor = null; actionsFromFeed = false; actionsMeta = null; actionsStep = null },
             )
         }
 
@@ -915,11 +930,11 @@ private fun NowPlayingBar(modifier: Modifier, onOpen: (String) -> Unit) {
  * in every list on Home, so the page reads as one list. Hold it, or tap the dots, for everything else.
  */
 @Composable
-internal fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onClick: () -> Unit) {
+internal fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onHold: ((String) -> Unit)? = null, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth()
-            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = { onMore(v.meta.id) }, onClick = onClick)
+            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = { (onHold ?: onMore)(v.meta.id) }, onClick = onClick)
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -934,6 +949,8 @@ internal fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onClick: () -> Un
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             val facts = listOfNotNull(
                 v.meta.author.takeIf { it.isNotBlank() },
+                // How long, or how much is left once started.
+                if (v.done) null else RowLines.left(v.positionSec, v.meta.durationSec.toDouble()) ?: RowLines.length(v.meta.durationSec.toDouble()),
                 v.highlights.size.takeIf { it > 0 }?.let { if (it == 1) "1 highlight" else "$it highlights" },
                 "Done".takeIf { v.done },
                 "Clipped".takeIf { v.clippedAt > 0 },
@@ -956,7 +973,12 @@ private fun PlaylistLine(p: Playlist, videos: List<SavedVideo>, folderLabel: Str
         PlaylistThumb(p, videos, Modifier.width(104.dp))
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(p.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            Text(folderLabel ?: if (p.videoIds.isEmpty()) "Empty" else videoCount(p.videoIds.size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // How far through it you are, not just how big it is; an empty one says how to fill it.
+            val done = remember(p.videoIds, videos) { val ids = p.videoIds.toHashSet(); videos.count { it.meta.id in ids && it.done } }
+            Text(
+                if (folderLabel != null) (if (folderLabel == "Empty") "Empty folder" else folderLabel) else RowLines.list(p.videoIds.size, done, "Empty. Hold a video to add it"),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -999,7 +1021,7 @@ private fun tabIcon(id: String) = when (id) {
 
 /** A video you started: how far along it is, how much is left, and a button to call it finished. */
 @Composable
-private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String) -> Unit, onClick: () -> Unit) {
+private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String) -> Unit, onHold: ((String) -> Unit)? = null, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
     val total = v.meta.durationSec.toDouble()
@@ -1007,7 +1029,7 @@ private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String
     val minutes = kotlin.math.ceil((total - v.positionSec).coerceAtLeast(0.0) / 60).toInt()
     Row(
         Modifier.fillMaxWidth()
-            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = { onMore(v.meta.id) }, onClick = onClick)
+            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = { (onHold ?: onMore)(v.meta.id) }, onClick = onClick)
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

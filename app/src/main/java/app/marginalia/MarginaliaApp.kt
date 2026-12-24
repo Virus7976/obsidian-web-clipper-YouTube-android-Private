@@ -381,6 +381,9 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
         )
         // The place goes to its own small file, not into the whole library each time. See Library.setPlace.
         player.onPosition = { id, sec -> library.setPlace(id, sec) }
+        // Each channel keeps the speed you last played it at: a talk channel at 1.5x, music at 1x.
+        player.speedFor = { id -> library.get(id)?.meta?.uploader?.let { Usual.speed(this, it) } }
+        player.onSpeed = { id, speed -> library.get(id)?.meta?.uploader?.let { Usual.setSpeed(this, it, speed) } }
         // Played to the end once more: the watch count goes up.
         player.onReadThrough = { id -> library.edit(id) { it.copy(reads = it.reads + 1) } }
         // Each video that starts gets its transcript at once, so Highlight on the notification works

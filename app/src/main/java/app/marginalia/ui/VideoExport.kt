@@ -361,19 +361,38 @@ internal object VideoExport {
      * sheet, and finds its real row (by id) when the sheet asks its size or it runs.
      */
     private class LazyRows(private val context: Context, private val make: suspend (ext: String) -> List<ExportOption>) {
-        fun row(rowId: String, label: String, about: String, ext: String, name: String) = ExportOption(
-            rowId, label, about, Icons.Rounded.ContentCut, ext, name = name, group = "Clip",
-            measureLine = suspend { real(rowId, ext)?.let { r -> r.measureLine?.invoke() ?: r.size } },
-        ) { ctx, o, progress ->
-            val r = real(rowId, ext) ?: throw IllegalStateException("YouTube did not give the video's files just now. Try again in a moment.")
-            r.write(ctx, o, progress)
+        /**
+         * One row. An MP4 clip offers the usual qualities when held, as the video's own Save and share does; the
+         * one picked ([want]) is cut, or the nearest YouTube has below it.
+         */
+        fun row(rowId: String, label: String, about: String, ext: String, name: String, want: String? = null): ExportOption {
+            val made = ExportOption(
+                rowId, if (want != null) label.replace("(MP4)", "(MP4, $want)") else label, about, Icons.Rounded.ContentCut, ext, name = name, group = "Clip",
+                measureLine = suspend { real(rowId, ext, want)?.let { r -> r.measureLine?.invoke() ?: r.size } },
+            ) { ctx, o, progress ->
+                val r = real(rowId, ext, want) ?: throw IllegalStateException("YouTube did not give the video's files just now. Try again in a moment.")
+                r.write(ctx, o, progress)
+            }
+            return if (ext != "mp4") made else made.withQualities(CLIP_QUALITIES, want) { q -> row(rowId, label, about, ext, name, q) }
         }
 
-        /** The real row, in the quality you picked last time for its kind (Save and share remembers it). */
-        private suspend fun real(rowId: String, ext: String): ExportOption? = make(ext).firstOrNull { it.id == rowId }?.let { r ->
-            val q = ExportPrefs.quality(context, r.ext)?.takeIf { it in r.qualities && it != r.quality }
+        /** The real row, in [want] or else the quality you picked last time for its kind (Save and share remembers it). */
+        private suspend fun real(rowId: String, ext: String, want: String?): ExportOption? = make(ext).firstOrNull { it.id == rowId }?.let { r ->
+            val q = nearest(want ?: ExportPrefs.quality(context, r.ext), r.qualities)?.takeIf { it != r.quality }
             q?.let { r.requality?.invoke(it) } ?: r
         }
+    }
+
+    /** The qualities a Highlights page clip offers before the video's files are found. */
+    private val CLIP_QUALITIES = listOf("360p", "480p", "720p", "1080p")
+
+    /** [want] if [have] has it, else the best of [have] below it, else the lowest. Null when there is nothing to pick. */
+    internal fun nearest(want: String?, have: List<String>): String? {
+        if (want == null || have.isEmpty()) return null
+        if (want in have) return want
+        fun h(q: String) = q.removeSuffix("p").toIntOrNull() ?: 0
+        val sorted = have.sortedBy { h(it) }
+        return sorted.lastOrNull { h(it) <= h(want) } ?: sorted.first()
     }
 
     private fun kbps(f: MediaFile): String = if (f.bitrate > 0) ". ${f.bitrate / 1000} kbps" else ""
