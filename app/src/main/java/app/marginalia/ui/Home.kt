@@ -291,9 +291,10 @@ fun HomeScreen(
     var holdId by remember { mutableStateOf<String?>(null) }
     var holdOpen by remember { mutableStateOf(false) }
     var actionsStep by remember { mutableStateOf<String?>(null) }
-    val hold: (String) -> Unit = { holdId = it; holdOpen = true }
-    val holdMenu: @Composable (String) -> Unit = { id ->
-        if (holdId == id) VideoHoldMenu(
+    // The same video can be in two lists at once (Pick up and the library), so the key carries the list too.
+    fun holdIn(list: String): (String) -> Unit = { holdId = list + ":" + it; holdOpen = true }
+    val holdMenu: @Composable (String, String) -> Unit = { list, id ->
+        if (holdId == list + ":" + id) VideoHoldMenu(
             id, holdOpen, onDismiss = { holdOpen = false }, onOpen = onOpen,
             onSheet = { step -> actionsInPlaylist = false; actionsStep = step; actionsFor = id },
             onSelect = if (openPlaylist == null && videos.any { it.meta.id == id && it.inLibrary }) ({ page = "videos"; libPicked = listOf(id) }) else null,
@@ -412,8 +413,8 @@ fun HomeScreen(
                 items(resumeAll.take(3), key = { "r" + it.meta.id }) { v ->
                     androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) {
                         // The same swipes as every video row: right for done, left to pin.
-                        SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { ContinueRow(v, onMoreVideo, ::toggleDone, onHold = hold) { onOpen(v.meta.id) } }
-                        holdMenu(v.meta.id)
+                        SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { ContinueRow(v, onMoreVideo, ::toggleDone, onHold = holdIn("r")) { onOpen(v.meta.id) } }
+                        holdMenu("r", v.meta.id)
                     }
                 }
             }
@@ -498,7 +499,7 @@ fun HomeScreen(
             if (browsing && pinnedRow.isNotEmpty()) {
                 item("pinned-label") { SectionHeader("Pinned", pinned.size, limit = 3) { page = "pinned" } }
                 // The same row as every list here: one shape to read, three at most, the rest behind See all.
-                items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box { SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { VideoRow(v, onMoreVideo, onHold = hold) { onOpen(v.meta.id) } }; holdMenu(v.meta.id) } }
+                items(pinnedRow.take(3), key = { "pn" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box { SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { VideoRow(v, onMoreVideo, onHold = holdIn("pn")) { onOpen(v.meta.id) } }; holdMenu("pn", v.meta.id) } }
             }
             if (browsing && playlists.isNotEmpty()) {
                 // The top level only: a folder is one card, and opens the Playlists page inside it.
@@ -530,7 +531,7 @@ fun HomeScreen(
                         }
                         Text(why, Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    items(list, key = { "pg" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box { SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { VideoRow(v, onMoreVideo, onHold = hold) { onOpen(v.meta.id) } }; holdMenu(v.meta.id) } }
+                    items(list, key = { "pg" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box { SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { VideoRow(v, onMoreVideo, onHold = holdIn("pg")) { onOpen(v.meta.id) } }; holdMenu("pg", v.meta.id) } }
                 }
             }
 
@@ -573,9 +574,9 @@ fun HomeScreen(
                         QueueRow(v, onClick = toggle, onLongClick = toggle, picked = v.meta.id in pickedSet, savingOnThumb = true)
                     }
                 } else when (settings.libraryLayout) {
-                    "grid" -> items(shown.chunked(2), key = { "g" + it.first().meta.id }) { pair -> VideoGridRow(pair, onOpen, hold, holdMenu) }
-                    "compact" -> items(shown, key = { "c" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box { VideoCompactRow(v, onOpen, hold); holdMenu(v.meta.id) } }
-                    else -> items(shown, key = { "v" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { VideoRow(v, more, onHold = hold) { onOpen(v.meta.id) } }; holdMenu(v.meta.id) } }
+                    "grid" -> items(shown.chunked(2), key = { "g" + it.first().meta.id }) { pair -> VideoGridRow(pair, onOpen, holdIn("v")) { id -> holdMenu("v", id) } }
+                    "compact" -> items(shown, key = { "c" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box { VideoCompactRow(v, onOpen, holdIn("v")); holdMenu("v", v.meta.id) } }
+                    else -> items(shown, key = { "v" + it.meta.id }) { v -> androidx.compose.foundation.layout.Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { SwipeDone(v.done, { toggleDone(v.meta.id) }, v.pinned, { app.library.edit(v.meta.id) { it.copy(pinned = !it.pinned) } }) { VideoRow(v, more, onHold = holdIn("v")) { onOpen(v.meta.id) } }; holdMenu("v", v.meta.id) } }
                 }
             }
 

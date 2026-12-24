@@ -477,7 +477,8 @@ fun VideoHoldMenu(
     val videos by app.library.videos.collectAsState()
     val playlists by app.playlists.all.collectAsState()
     val v = videos.firstOrNull { it.meta.id == videoId } ?: return
-    val lists = PlaylistTree.lists(playlists)
+    // A private playlist is never named here, as in the playlist picker.
+    val lists = PlaylistTree.lists(playlists.notPrivatePlaylists())
     val lastId = remember(expanded, playlists) { Usual.guess(ctx, Usual.LIST, lists.map { it.id }) }
     val last = lists.firstOrNull { it.id == lastId }?.takeIf { videoId !in it.videoIds }
     val analyze = rememberAnalyzeState("tube:$videoId", v.meta.title)

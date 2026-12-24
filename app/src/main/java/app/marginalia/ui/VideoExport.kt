@@ -391,6 +391,8 @@ internal object VideoExport {
         if (want == null || have.isEmpty()) return null
         if (want in have) return want
         fun h(q: String) = q.removeSuffix("p").toIntOrNull() ?: 0
+        // A kept pick that is not a height (an old or odd value): keep the row's own quality, not the lowest.
+        if (h(want) <= 0) return null
         val sorted = have.sortedBy { h(it) }
         return sorted.lastOrNull { h(it) <= h(want) } ?: sorted.first()
     }
