@@ -266,6 +266,9 @@ fun VideoActionsSheet(
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Text(v.meta.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(v.meta.author, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // What the row leaves out to stay short, as in ObsiRead: how often it was watched, and whether it went to the vault.
+                    val also = RowLines.join(RowLines.times("Watched", v.reads), "Clipped".takeIf { v.clippedAt > 0 })
+                    if (also.isNotEmpty()) Text(also, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
 
@@ -305,9 +308,10 @@ fun VideoActionsSheet(
             GroupCard {
                 if (inLib) {
                     val inLists = PlaylistTree.lists(playlists).filter { videoId in it.videoIds }
+                    // Where it is goes under the name, whole, as Move to a folder does in ObsiRead.
                     ListRow(
                         "Add to a playlist", icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                        value = when (inLists.size) { 0 -> null; 1 -> inLists.first().title.take(18); else -> "${inLists.size}" },
+                        subtitle = RowLines.filedIn(inLists.map { it.title }, "playlists", "Not in a playlist"),
                         onClick = { go("pick") },
                     )
                 } else ListRow(Icons.Rounded.Add, "Add to library") { act { } }
@@ -903,7 +907,8 @@ fun LazyListScope.queueTab(
     // Only what can be shown: an id no longer in the library has no row, and is not counted.
     val byId = videos.associateBy { it.meta.id }
     val rows = queue.mapNotNull { byId[it] }
-    item("q-label") {
+    // An empty queue is only its empty state, as in ObsiRead: an "Up next" label over nothing says nothing.
+    if (rows.isNotEmpty() || now != null) item("q-label") {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             // How many, and how long they play together.
             val total = rows.sumOf { (it.meta.durationSec - it.positionSec.toInt()).coerceAtLeast(0) }.toDouble()

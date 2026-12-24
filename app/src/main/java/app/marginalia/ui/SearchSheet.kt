@@ -89,6 +89,7 @@ import app.marginalia.data.HitKind
 import app.marginalia.data.LibrarySearch
 import app.marginalia.data.YouTube
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -264,6 +265,7 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
                     videosWithHighlights = videos,
                     onOpen = ::open,
                     snackbar = snackbar,
+                    noticeScope = scope,
                 )
             } else if (shown.isEmpty() && others.isEmpty() && (sq.hasFilters || (!AnalyzeSearch.matches(words) && !knowledgeOffers(ctx, words))) && (sq.hasFilters || (!Meaning.offered(words) && !Dictionary.isWord(words)))) {
                 Text(
@@ -327,11 +329,12 @@ private fun EmptyState(
     videosWithHighlights: List<app.marginalia.data.SavedVideo>,
     onOpen: (Hit) -> Unit,
     snackbar: SnackbarHostState,
+    /** The sheet's scope: outlives the rows and this empty view, so a deleted highlight's Undo stays once you type. */
+    noticeScope: CoroutineScope,
 ) {
     val scheme = MaterialTheme.colorScheme
     val app = LocalApp.current
-    // Outlives the rows: a deleted highlight's row goes, and its Undo must stay.
-    val scope = rememberCoroutineScope()
+    val scope = noticeScope
     // A hold on a highlight opens the same menu as its card on the Highlights page, out of the row.
     var heldKey by remember { mutableStateOf<String?>(null) }
     var heldOpen by remember { mutableStateOf(false) }
@@ -374,11 +377,13 @@ private fun EmptyState(
                     if (heldKey == h.key) {
                         val v = videosWithHighlights.firstOrNull { it.meta.id == h.videoId }
                         val mark = v?.highlights?.firstOrNull { it.id == h.id }
+                        // Where it was among the video's highlights, so Undo puts it back in the same place.
+                        val markAt = v?.highlights?.indexOfFirst { it.id == h.id } ?: -1
                         if (v != null && mark != null) HighlightHoldMenu(
                             HighlightSource(v.meta.id, v.meta.title, v.meta.author, v.addedAt, v.highlights), mark, YouTube.formatTime(mark.startSec),
                             expanded = heldOpen, onDismiss = { heldOpen = false },
                             onRemove = { app.library.edit(v.meta.id) { x -> x.copy(highlights = x.highlights.filterNot { it.id == mark.id }) } },
-                            onRestore = { app.library.edit(v.meta.id) { x -> if (x.highlights.any { it.id == mark.id }) x else x.copy(highlights = x.highlights + mark) } },
+                            onRestore = { app.library.edit(v.meta.id) { x -> if (x.highlights.any { it.id == mark.id }) x else x.copy(highlights = x.highlights.toMutableList().apply { add(markAt.coerceIn(0, size), mark) }) } },
                             snackbar = snackbar,
                             saveShare = { VideoExport.highlightOptions(app, v.meta.id, mark) },
                             scope = scope,

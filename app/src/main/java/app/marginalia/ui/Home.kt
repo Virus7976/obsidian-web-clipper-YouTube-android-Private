@@ -279,7 +279,10 @@ fun HomeScreen(
     LaunchedEffect(tab) {
         val here = tab
         androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-            .collect { (i, o) -> if (query.isEmpty() && page == null && openPlaylist == null) tabPlaces[here] = i to o }
+            .collect { (i, o) ->
+                // A page over the tab (Playlists) keeps its own place, for coming back to it out of a playlist.
+                if (query.isEmpty() && openPlaylist == null) { if (page == null) tabPlaces[here] = i to o else tabPlaces["page:$page"] = i to o }
+            }
     }
     // Each playlist keeps its own place: open it again and you are where you left it; back out and the library
     // is where it was. Kept with the tabs' places, under "pl:" and the playlist's id.
@@ -289,7 +292,11 @@ fun HomeScreen(
         if (playlistPlaceKey != now) {
             playlistPlaceKey = now
             if (query.isEmpty()) {
-                val back = if (now.isNotEmpty()) tabPlaces["pl:$now"] else tabPlaces[tab]
+                val back = when {
+                    now.isNotEmpty() -> tabPlaces["pl:$now"]
+                    page != null -> tabPlaces["page:$page"]
+                    else -> tabPlaces[tab]
+                }
                 listState.scrollToItem(back?.first ?: 0, back?.second ?: 0)
             }
         }
@@ -1087,7 +1094,12 @@ private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(v.meta.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             Text(
-                listOf("${minutes.coerceAtLeast(1)} min left", v.meta.author).filter { it.isNotBlank() }.joinToString(" · "),
+                // The same line as every other row: what is left ("1 h 12 min left"), highlights, then the channel.
+                RowLines.join(
+                    RowLines.left(v.positionSec, total) ?: "${minutes.coerceAtLeast(1)} min left",
+                    RowLines.highlights(v.highlights.size),
+                    v.meta.author,
+                ),
                 Modifier.padding(top = 2.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
             )
@@ -1141,13 +1153,22 @@ fun DoneUndoHost(snackbar: androidx.compose.material3.SnackbarHostState, on: Boo
  * another screen on top and through the app being put away; written as "tab=index,offset;...".
  */
 internal class TabPlaces {
-    private val places = HashMap<String, Pair<Int, Int>>()
+    private val places = LinkedHashMap<String, Pair<Int, Int>>()
     operator fun get(tab: String): Pair<Int, Int>? = places[tab]
-    operator fun set(tab: String, place: Pair<Int, Int>) { places[tab] = place }
+    operator fun set(tab: String, place: Pair<Int, Int>) {
+        // Newest last, so only the playlists opened longest ago are dropped: one place per playlist ever opened would grow for ever.
+        places.remove(tab)
+        places[tab] = place
+        val lists = places.keys.filter { it.startsWith("pl:") }
+        if (lists.size > MAX_LISTS) lists.take(lists.size - MAX_LISTS).forEach { places.remove(it) }
+    }
 
     fun encode(): String = places.entries.joinToString(";") { "${it.key}=${it.value.first},${it.value.second}" }
 
     companion object {
+        /** How many playlists' places are kept. */
+        const val MAX_LISTS = 40
+
         fun decode(text: String): TabPlaces = TabPlaces().apply {
             text.split(';').forEach { e ->
                 val k = e.substringBefore('=', "")
