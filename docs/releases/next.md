@@ -1,0 +1,6 @@
+- Deep analysis reads like a short book now: one chapter per big idea, most important first, never a play-by-play. Sections only where an idea has parts, and Things to remember, Things to watch out for and Things to do only when they add something.
+- The analysis book in ObsiRead follows the same chapters, with the places on their own line so it reads well out loud.
+- Examples no longer say "used to show used to show".
+- Open map no longer opens a note that is not there: without the notes for each person and idea, the button says Open note, and the analysis has no Map link.
+- Context on a highlight is short (two sentences at most): who says it, what came just before, and what makes it worth keeping. It answers your own note, says "he" or "she" after the first name, gives the time not a percent, and drops review scores, awards and cast trivia.
+- Hold a video to open its full menu at once, the same as the three dots.
