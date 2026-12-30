@@ -204,7 +204,8 @@ fun LibrarySearchSheet(onDismiss: () -> Unit, onOpenPlaylist: (String) -> Unit, 
         onDismiss()
     }
 
-    fun hold(key: String, id: String) { if (videos.any { it.meta.id == id }) { holdKey = key; holdOpen = true } else actionsFor = id }
+    // A hold opens the full sheet at once, as ⋮ does (the small menu in front of it only added a step).
+    fun hold(@Suppress("UNUSED_PARAMETER") key: String, id: String) { actionsFor = id }
     val holdMenu: @Composable (String, String) -> Unit = { key, id ->
         if (holdKey == key) VideoHoldMenu(
             id, holdOpen, onDismiss = { holdOpen = false }, onOpen = { nav.openVideo(it); onDismiss() },

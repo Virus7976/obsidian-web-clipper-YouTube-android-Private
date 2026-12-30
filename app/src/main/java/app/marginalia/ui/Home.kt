@@ -316,7 +316,9 @@ fun HomeScreen(
     var holdOpen by remember { mutableStateOf(false) }
     var actionsStep by remember { mutableStateOf<String?>(null) }
     // The same video can be in two lists at once (Pick up and the library), so the key carries the list too.
-    fun holdIn(list: String): (String) -> Unit = { holdId = list + ":" + it; holdOpen = true }
+    // A hold opens the video's full sheet at once, the same as ⋮: a small menu in front of it only added a step,
+    // and its closing could eat the first tap on the sheet.
+    fun holdIn(@Suppress("UNUSED_PARAMETER") list: String): (String) -> Unit = { actionsInPlaylist = false; actionsStep = null; actionsFor = it }
     val holdMenu: @Composable (String, String) -> Unit = { list, id ->
         if (holdId == list + ":" + id) VideoHoldMenu(
             id, holdOpen, onDismiss = { holdOpen = false }, onOpen = onOpen,
