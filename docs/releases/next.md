@@ -1,0 +1,1 @@
+- Discover rows and More like this keep loading as you scroll again when the IMDb filter is on. When the filter hides most of a page, more films load by themselves.
