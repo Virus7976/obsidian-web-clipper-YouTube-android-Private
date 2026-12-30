@@ -1,0 +1,7 @@
+- Context for a highlight is no longer one fixed form: it says only what you need for that exact passage, as short as it can be, with extra lines only when there is something worth adding.
+- Context never guesses: when the text does not show who speaks or what is going on, it says so instead of making something up.
+- Movie quotes: context reads more of the subtitles around the line and knows who plays whom, so it names the right character.
+- A deep analysis of a film, show or novel is laid out as a story: the plot part by part in order, the characters, and the key lines.
+- Movies: one IMDb filter (Any, 6+, 6.5+, 7+, 7.5+, 8+) for Discover, More like this and a person's films. A title with a lower IMDb rating is hidden.
+- A person's page: Known for has Top rated, their best films on IMDb. Their films sort by Newest or IMDb rating, and the IMDb filter is right beside it.
+- Your movie shelf can sort by IMDb rating.
