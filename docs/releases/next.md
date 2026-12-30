@@ -5,3 +5,4 @@
 - Movies: one IMDb filter (Any, 6+, 6.5+, 7+, 7.5+, 8+) for Discover, More like this and a person's films. A title with a lower IMDb rating is hidden.
 - A person's page: Known for has Top rated, their best films on IMDb. Their films sort by Newest or IMDb rating, and the IMDb filter is right beside it.
 - Your movie shelf can sort by IMDb rating.
+- Settings › Reading › Pictures in word lookup turns off the Wikipedia picture when you look up a word.
