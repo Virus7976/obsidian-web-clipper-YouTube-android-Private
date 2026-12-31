@@ -24,3 +24,15 @@
 - Deep analyses cost less: each part asks only for what the notes use, and the last step no longer spends tens of thousands of tokens thinking.
 - Analyses are tighter: at most 10 chapters, no repeated reference sections at the end, no Things to remember lists that repeat the chapter, no links to notes that were never made, times on their own line.
 - New setting, Pause while looking up: whatever is playing pauses while you look up a word and goes on after.
+- Deep analysis reads like a short book now: one chapter per big idea, most important first, never a play-by-play. Sections only where an idea has parts, and Things to remember, Things to watch out for and Things to do only when they add something.
+- The analysis book in ObsiRead follows the same chapters, with the places on their own line so it reads well out loud.
+- Examples no longer say "used to show used to show".
+- Open map no longer opens a note that is not there: without the notes for each person and idea, the button says Open note, and the analysis has no Map link.
+- Context on a highlight is short (two sentences at most): who says it, what came just before, and what makes it worth keeping. It answers your own note, says "he" or "she" after the first name, gives the time not a percent, and drops review scores, awards and cast trivia.
+- Hold a video to open its full menu at once, the same as the three dots.
+- Long videos analyse fully: when DeepSeek's content filter blocks a part (often on politics), the app reads it again in smaller pieces instead of losing it, and a blocked book is written again without the political views. Before, a long interview fell back to a messy list.
+- Deep analyses cost less: each part asks only for what the notes use, and the last step no longer spends tens of thousands of tokens thinking.
+- Analyses are tighter: at most 10 chapters, no repeated reference sections at the end, no Things to remember lists that repeat the chapter, no links to notes that were never made, times on their own line.
+- New setting, Pause while looking up: whatever is playing pauses while you look up a word and goes on after.
+- Movies: one Filter for every view (Watched, Watchlist, Series, Discover, search, Quotes, Diary, Stats, a person's films, More like this): genre, released, IMDb rating, your rating, length, rated, parents guide (sex, violence, language, drugs, scary), streaming, lists, liked, status. It replaces the IMDb-only chip.
+- Movie notes now carry genres and the parents guide, so Reel and Bases can filter on them.
