@@ -992,9 +992,11 @@ private fun NowPlayingBar(modifier: Modifier, onOpen: (String) -> Unit) {
 @Composable
 internal fun VideoRow(v: SavedVideo, onMore: (String) -> Unit, onHold: ((String) -> Unit)? = null, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
+    // The sheet opens on the lift: opened under a finger still down, some phones lose the taps on it.
+    val hold = app.obsi.core.ui.rememberHoldOnLift(source) { (onHold ?: onMore)(v.meta.id) }
     Row(
         Modifier.fillMaxWidth()
-            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = { (onHold ?: onMore)(v.meta.id) }, onClick = onClick)
+            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = hold, onClick = onClick)
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1086,9 +1088,10 @@ private fun ContinueRow(v: SavedVideo, onMore: (String) -> Unit, onDone: (String
     val total = v.meta.durationSec.toDouble()
     val frac = if (total > 0) (v.positionSec / total).toFloat().coerceIn(0f, 1f) else 0f
     val minutes = kotlin.math.ceil((total - v.positionSec).coerceAtLeast(0.0) / 60).toInt()
+    val hold = app.obsi.core.ui.rememberHoldOnLift(source) { (onHold ?: onMore)(v.meta.id) }
     Row(
         Modifier.fillMaxWidth()
-            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = { (onHold ?: onMore)(v.meta.id) }, onClick = onClick)
+            .combinedClickable(source, androidx.compose.material3.ripple(), onLongClick = hold, onClick = onClick)
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
