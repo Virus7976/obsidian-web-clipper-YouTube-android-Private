@@ -1,0 +1,1 @@
+- Holding a video in the Library opens its options when you lift your finger, so every button in them works at once.
