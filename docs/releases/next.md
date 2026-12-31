@@ -1,0 +1,5 @@
+- Deep analysis keeps every chapter of a long political talk. Before, a blocked step cut those chapters out.
+- A long talk no longer loses a part when the AI writes quote marks inside its answer.
+- An interview's analysis starts with its main claim, not with what happened first.
+- "Where it is said" has one line per chapter, with times in order. The names list keeps the 20 most-named.
+- The deep analysis notice shows the AI mark and the video's name, says "stopped" when it stops, and tells you when it is done in the background.
