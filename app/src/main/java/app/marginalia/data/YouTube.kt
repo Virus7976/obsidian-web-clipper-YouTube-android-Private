@@ -27,6 +27,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import app.obsi.core.youtube.BotCheck
+import app.obsi.core.source.SourceMapper
 import app.obsi.core.youtube.Restricted
 import app.obsi.core.youtube.YouTubeCheck
 import org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager
@@ -233,9 +234,31 @@ class YouTube(private val settings: () -> AppSettings) {
             .apply { headers.forEach { (k, v) -> header(k, v) } }
             .build()
         http.newCall(req).execute().use { r ->
+            // Too many asks: the full-video finder waits before it asks again.
+            if (r.code == 429) SourceMapper.busy()
             if (!r.isSuccessful) throw YouTubeException("HTTP ${r.code}")
             json.parseToJsonElement(r.body?.string().orEmpty()).jsonObject
         }
+    }
+
+    /**
+     * YouTube's /next answer for [id]: the watch page's data, with the full description, the chapters, the cards
+     * and a Short's related video. Only for "Find full video" (see SourceSignals). Null when it fails.
+     * The WEB client version is one known to work; YouTube still answers /next for older versions.
+     */
+    internal suspend fun nextResponse(id: String): JsonObject? = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = """{"context":{"client":{"clientName":"WEB","clientVersion":"2.20250101.01.00","hl":"en","gl":"US"}},"videoId":"$id"}"""
+            val req = Request.Builder()
+                .url("https://www.youtube.com/youtubei/v1/next?prettyPrint=false")
+                .post(body.toRequestBody("application/json".toMediaType()))
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                .build()
+            http.newCall(req).execute().use { r ->
+                if (r.code == 429) SourceMapper.busy()
+                if (!r.isSuccessful) null else json.parseToJsonElement(r.body?.string().orEmpty()) as? JsonObject
+            }
+        }.getOrNull()
     }
 
     // ---------- signed in ----------

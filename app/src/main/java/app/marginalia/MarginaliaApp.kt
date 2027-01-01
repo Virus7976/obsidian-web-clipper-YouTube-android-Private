@@ -27,6 +27,7 @@ import app.marginalia.data.StreamFinder
 import app.obsi.core.data.VaultStore
 import app.obsi.core.update.SelfUpdate
 import app.marginalia.data.YouTube
+import app.obsi.core.source.SourceSignals
 import app.obsi.core.obsidian.ClipperImport
 import app.obsi.core.player.PlayerHost
 import app.obsi.core.player.PlayerApp
@@ -139,6 +140,42 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
     override suspend fun captionsOf(videoId: String): List<app.obsi.core.data.Cue>? =
         runCatching { library.loadTranscript(videoId)?.cues }.getOrNull()?.takeIf { it.isNotEmpty() }
             ?: runCatching { youtube.captionsOnly(videoId)?.cues }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+    /**
+     * What "Find full video" needs about a video. [full]: also the watch page's description, chapters and the
+     * videos YouTube links from it (one more ask). A video in the library needs no ask for its title.
+     */
+    override suspend fun videoFacts(videoId: String, full: Boolean): VideoFacts? {
+        val saved = library.get(videoId)
+        val meta = saved?.meta ?: runCatching { youtube.preview(videoId) }.getOrNull()
+        val base = meta?.let { VideoFacts(videoId, it.title, it.uploader, it.description, it.durationSec, saved?.chapters.orEmpty()) }
+        if (!full) return base
+        val next = runCatching { youtube.nextResponse(videoId) }.getOrNull() ?: return base
+        val fromNext = SourceSignals.descriptionOf(next)
+        return VideoFacts(
+            videoId,
+            meta?.title.orEmpty(),
+            meta?.uploader.orEmpty(),
+            fromNext.ifBlank { meta?.description.orEmpty() },
+            meta?.durationSec ?: 0,
+            saved?.chapters?.takeIf { it.isNotEmpty() } ?: SourceSignals.chaptersOf(next),
+            SourceSignals.linkedIds(next, videoId),
+        )
+    }
+
+    /** Where a full video was opened from: the clip and its second, for the way back on the player. */
+    data class CameFrom(val videoId: String, val fromId: String, val fromAt: Double)
+    val cameFrom = kotlinx.coroutines.flow.MutableStateFlow<CameFrom?>(null)
+
+    /**
+     * A full video found for a clip, played at [at] in the reader. One not in the library is held, not saved, the way
+     * any opened link is (it stays once you watch a minute or highlight it). The player offers the way back to [fromId].
+     */
+    override fun playVideoAt(context: android.content.Context, videoId: String, at: Double, fromId: String, fromAt: Double): Boolean {
+        cameFrom.value = if (fromId.isNotBlank()) CameFrom(videoId, fromId, fromAt) else null
+        openItem.value = videoId to at.coerceAtLeast(0.0)
+        return true
+    }
 
     /** A highlight picked in search: the reader scrolls to it when it opens. Video id and second. */
     val pendingSeek = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, Double>?>(null)
@@ -309,6 +346,10 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
             }
             override fun save(itemId: String, highlightId: String, source: app.obsi.core.data.QuoteSource?) {
                 library.edit(itemId) { x -> x.copy(highlights = x.highlights.map { if (it.id == highlightId) it.copy(source = source) else it }) }
+            }
+            // The full video a highlight in a compilation was cut from (see SourceMapper). The note follows through NoteKeeper.
+            override fun saveOrigin(itemId: String, highlightId: String, origin: ClipOrigin?) {
+                library.edit(itemId) { x -> x.copy(highlights = x.highlights.map { if (it.id == highlightId) it.copy(origin = origin) else it }) }
             }
         }
         app.obsi.core.source.SourceFinder.start(this, library.videos)

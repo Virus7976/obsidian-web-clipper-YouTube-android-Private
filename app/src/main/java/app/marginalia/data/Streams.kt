@@ -34,6 +34,7 @@ import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import app.obsi.core.source.SourceMapper
 import app.obsi.core.youtube.BotCheck
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.schabi.newpipe.extractor.localization.Localization
@@ -442,7 +443,11 @@ object NewPipeBridge {
                 BotCheck.mergeCookies(had, saved)?.let { b.header("Cookie", it) }
             }
             http.newCall(b.build()).execute().use { r ->
-                if (r.code == 429) throw org.schabi.newpipe.extractor.exceptions.ReCaptchaException("rate limited", request.url())
+                if (r.code == 429) {
+                    // Too many asks: the full-video finder waits before it asks again.
+                    SourceMapper.busy()
+                    throw org.schabi.newpipe.extractor.exceptions.ReCaptchaException("rate limited", request.url())
+                }
                 val headers = r.headers.toMultimap()
                 return Response(r.code, r.message, headers, r.body?.string().orEmpty(), r.request.url.toString())
             }

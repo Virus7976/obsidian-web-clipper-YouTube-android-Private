@@ -30,6 +30,7 @@ import app.obsi.core.data.*
 import app.obsi.core.obsidian.*
 import app.obsi.core.ui.*
 import app.obsi.core.time.TimeClient
+import app.obsi.core.source.SourceMapper
 import app.obsi.core.update.*
 import app.obsi.core.link.*
 import app.obsi.core.share.*
@@ -397,6 +398,26 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val colors = remember(doc, video.highlights) { doc?.let { Highlights.colorByWord(it.words, video.highlights) } }
     val noted = remember(doc, video.highlights) { doc?.let { Highlights.notedRuns(it.words, video.highlights) } }
     val runs = remember(doc, video.highlights) { doc?.let { Highlights.runs(it.words, video.highlights) } }
+    // Find full video: for a compilation or a clip, the longer video each part was cut from (see SourceMapper).
+    // Its map loads for the menu and the marks; the background look runs when Settings allows.
+    val sourceClip = remember(videoId, transcript, video.meta.description, video.chapters) {
+        transcript?.cues?.takeIf { it.isNotEmpty() }?.let { cues ->
+            SourceMapper.Clip(videoId, video.meta.title, video.meta.uploader, video.meta.description, video.meta.durationSec, video.chapters, cues)
+        }
+    }
+    LaunchedEffect(sourceClip) { sourceClip?.let { c -> SourceMapper.watch(ctx, c) { app.player.state.value.let { if (it.videoId == videoId) it.positionSec else 0.0 } } } }
+    val sourceMaps by SourceMapper.maps.collectAsState()
+    val sourceMap = sourceMaps[videoId]
+    val sourceRuns = remember(doc, sourceMap) {
+        val d = doc
+        if (d == null || sourceMap == null) emptyList() else sourceMap.segments.filter { it.origin != null && it.status != ClipOrigin.NONE }.mapNotNull { sg ->
+            val a = d.wordAtTime(sg.fromT + 0.05).coerceAtLeast(0)
+            val b = d.wordAtTime(sg.toT - 0.05)
+            if (b < a) null else (a..b) to (sg.status == ClipOrigin.CONFIRMED)
+        }
+    }
+    // A passage whose full video is being looked up by a tap: its second and words.
+    var findingFull by remember(videoId) { mutableStateOf<Pair<Double, String>?>(null) }
     val activeWord by remember(doc) { derivedStateOf { doc?.wordAtTime(ps.value.positionSec) ?: -1 } }
     val playerError by remember { derivedStateOf { ps.value.error } }
     val canWatch by remember { derivedStateOf { ps.value.canWatch } }
@@ -574,6 +595,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
     val offerNow = watchingWord && activeWord >= 0 && wordOffScreen && editingId == null && !stage.pictureOnly
     var lastJump by remember { mutableStateOf(0.0) }
     jumpedFrom?.let { lastJump = it }
+    // Opened from a clip with Full video: the way back to the clip, at the same words.
+    val cameFrom by app.cameFrom.collectAsState()
+    val fromClip = cameFrom?.takeIf { it.videoId == videoId }
     val backTo: BackTo? = when {
         offerNow -> BackTo("Back to now", Icons.Rounded.MyLocation) { tview?.resync(activeWord); away = false }
         jumpedFrom != null && editingId == null && !stage.pictureOnly -> BackTo("Back to ${YouTube.formatTime(lastJump)}", Icons.Rounded.Replay) {
@@ -581,6 +605,10 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             jumpedFrom = null
             app.player.seekTo(to)
             doc?.wordAtTime(to)?.takeIf { it >= 0 }?.let { tview?.resync(it) }
+        }
+        fromClip != null && editingId == null -> BackTo("Back to the clip, ${YouTube.formatTime(fromClip.fromAt)}", Icons.Rounded.Replay) {
+            app.cameFrom.value = null
+            app.openItem.value = fromClip.fromId to fromClip.fromAt
         }
         else -> null
     }
@@ -941,6 +969,24 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                             tv.speakerNames = speakers
                             colors?.let { tv.applyHighlights(it, runs.orEmpty()) }
                             noted?.let { tv.applyNotes(it) }
+                            tv.applySources(sourceRuns)
+                            // One item on the hold menu: the full video of these words, or a look for it.
+                            tv.fullVideoLabel = { a, _ ->
+                                val t = d.words.getOrNull(a)?.start
+                                val seg = t?.let { SourceMapper.segmentAt(videoId, it) }
+                                when {
+                                    seg?.status == ClipOrigin.CONFIRMED -> "Full video"
+                                    seg != null -> "Full video (close match)"
+                                    sourceClip?.clipLike == true -> "Find full video"
+                                    else -> null
+                                }
+                            }
+                            tv.onFullVideo = { a, b ->
+                                d.words.getOrNull(a)?.start?.let { t ->
+                                    val seg = SourceMapper.segmentAt(videoId, t)
+                                    if (seg != null) SourceMapper.open(ctx, seg, videoId, t) else findingFull = t to d.plainText(a, b).trim()
+                                }
+                            }
                             tv.setActive(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { activeWord })
                         },
                     )
@@ -957,6 +1003,9 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                     onDismiss = { namingTurn = -1 },
                 )
             }
+            // Find full video, tapped on a passage whose full video is not known yet.
+            val ff = findingFull
+            if (ff != null && sourceClip != null) FullVideoSheet(sourceClip, ff.first, ff.second, onDismiss = { findingFull = null })
             // Note bar for the highlight just made, or the one that was tapped.
             val editing = video.highlights.firstOrNull { it.id == editingId }
             // Tags and links come from the vault you save to.
