@@ -1,0 +1,6 @@
+- Previous and Next buttons on the player when you play from the queue. Previous in the first 3 seconds goes back to the one before, even after the queue moved on by itself; later it starts this one again.
+- Going back puts the video you left at the front of the queue, so Next plays it again.
+- A song in the queue shows Previous and Next on the media card and the lock screen player, in place of the 10 second skips. Talks keep the skips.
+- Headphones, a car and Bluetooth previous and next now step through the queue.
+- While text is picked or a highlight has its handles out, the queue waits on the last one and goes on once you let go. Screen off, it never waits.
+- Shift + P with a keyboard: previous in the queue.
