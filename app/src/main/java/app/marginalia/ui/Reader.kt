@@ -3,6 +3,8 @@ import app.marginalia.player.NEEDS_SIGN_IN
 import app.marginalia.player.NEEDS_CHECK
 import androidx.compose.foundation.layout.FlowRow
 import app.marginalia.data.PlayerTricks
+import app.obsi.core.source.SourceFinder
+import app.obsi.core.ui.SourceTag
 import app.obsi.core.export.AnalyzeMenuItem
 import app.obsi.core.export.AnalyzeState
 import app.obsi.core.export.rememberAnalyzeState
@@ -414,6 +416,18 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
             val a = d.wordAtTime(sg.fromT + 0.05).coerceAtLeast(0)
             val b = d.wordAtTime(sg.toT - 0.05)
             if (b < a) null else (a..b) to (sg.status == ClipOrigin.CONFIRMED)
+        }
+    }
+    // Each highlight's source as a line under it in the text; "Looking for the source…" while it is looked up.
+    val findingIds by SourceFinder.working.collectAsState()
+    val sourceTags = remember(video.highlights, findingIds) {
+        video.highlights.mapNotNull { h ->
+            val src = h.source?.takeIf { it.name.isNotBlank() }
+            when {
+                src != null -> SourceTag(h.w1, src.label, src.certain, h.id)
+                h.id in findingIds -> SourceTag(h.w1, "Looking for the source\u2026", false, h.id)
+                else -> null
+            }
         }
     }
     // A passage whose full video is being looked up by a tap: its second and words.
@@ -970,6 +984,11 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                             colors?.let { tv.applyHighlights(it, runs.orEmpty()) }
                             noted?.let { tv.applyNotes(it) }
                             tv.applySources(sourceRuns)
+                            tv.applySourceTags(sourceTags)
+                            tv.onSourceTap = { id ->
+                                val src = video.highlights.firstOrNull { it.id == id }?.source
+                                if (src != null) { SourceFinder.open(ctx, src); true } else false
+                            }
                             // One item on the hold menu: the full video of these words, or a look for it.
                             tv.fullVideoLabel = { a, _ ->
                                 val t = d.words.getOrNull(a)?.start
