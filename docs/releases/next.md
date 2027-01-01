@@ -6,3 +6,4 @@
 - When an app shows two or more reminders at once, they stack under one summary.
 - The phone's notification settings now describe each kind of notice in plain words.
 - Fixed: "Update source answered 403". When GitHub's hourly limit is used up, the update check reads the public release page instead.
+- Adding a path column (Archived, Ask, Counts for, Off the clock, Counts and the rest) keeps empty cells as `|  |` instead of shrinking the last one to `| |`
