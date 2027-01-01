@@ -97,6 +97,8 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
     var input by remember { mutableStateOf(initial.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    /** The error is one that signing in may fix: the error line carries a Sign in button. */
+    var errorSignIn by remember { mutableStateOf(false) }
     /** Hold on a video result opens its actions, like everywhere. */
     var actionsFor by remember { mutableStateOf<app.marginalia.data.VideoMeta?>(null) }
     var hits by remember { mutableStateOf<List<ChannelSource.Hit>?>(null) }
@@ -130,6 +132,7 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
         if (text.isEmpty()) return
         val link = ChannelSource.firstUrl(text)
         error = null
+        errorSignIn = false
         hits = null
         val id = YouTube.extractId(text)
         fun search() {
@@ -157,9 +160,11 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
                 val listId = PlaylistImport.listId(text)!!
                 busy = true
                 scope.launch {
-                    runCatching { PlaylistImport.fetch(app.youtube, listId) }
+                    // A private playlist, Liked videos or Watch later is read as the signed-in account.
+                    val signedIn = app.account.signedIn
+                    runCatching { PlaylistImport.fetch(app.youtube, app.account, listId) }
                         .onSuccess { onPlaylist(app.savePlaylist(listId, it)); onDismiss() }
-                        .onFailure { error = "Could not read that playlist. It may be private, or the link may be wrong." }
+                        .onFailure { e -> PlaylistImport.failure(signedIn, e).let { error = it.said; errorSignIn = it.signIn } }
                     busy = false
                 }
             }
@@ -252,7 +257,14 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
                 }
             }
             if (busy) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LoadingIndicator() }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            error?.let { said ->
+                if (!errorSignIn) Text(said, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                else Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(said, Modifier.weight(1f), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    // After signing in, paste the link again: it is read as the account then.
+                    TextButton(onClick = { app.account.openSignIn.value = true; onDismiss() }) { Text(app.obsi.core.youtube.YouTubeAccount.SIGN_IN) }
+                }
+            }
 
             hits?.takeIf { it.isNotEmpty() }?.let { list ->
                 LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

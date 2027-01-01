@@ -96,7 +96,7 @@ fun PlaylistRow(p: YtPlaylist, showAuthor: Boolean = true, onClick: () -> Unit) 
 
 /** YouTube playlists opened lately, as far as they had loaded. Only touched on the main thread. */
 private object OpenPlaylists {
-    class Page(val opened: PlaylistImport.Opened, val videos: List<ChannelVideo>, val next: org.schabi.newpipe.extractor.Page?, val at: Long)
+    class Page(val opened: PlaylistImport.Opened, val videos: List<ChannelVideo>, val next: PlaylistImport.Next?, val at: Long)
 
     private val pages = object : LinkedHashMap<String, Page>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Page>?) = size > 8
@@ -128,6 +128,10 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
     var videos by remember(listId) { mutableStateOf(cached?.videos.orEmpty()) }
     var next by remember(listId) { mutableStateOf(cached?.next) }
     var error by remember(listId) { mutableStateOf<String?>(null) }
+    /** The error is one that signing in may fix: its button says Sign in instead of Try again. */
+    var errorSignIn by remember(listId) { mutableStateOf(false) }
+    // A new sign-in opens a playlist that failed once more: a private one is read as the account then.
+    val signIns by app.account.signIns.collectAsState()
     var busy by remember(listId) { mutableStateOf(false) }
     var aboutOpen by remember(listId) { mutableStateOf(false) }
     var actionsFor by remember { mutableStateOf<String?>(null) }
@@ -149,11 +153,17 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     QueueAddedHost(app.queue, snackbar)
 
-    LaunchedEffect(listId, attempt) {
+    LaunchedEffect(listId, attempt, signIns) {
         if (opened != null) return@LaunchedEffect
-        runCatching { PlaylistImport.open(app.youtube, listId) }
+        error = null
+        val signedIn = app.account.signedIn
+        runCatching { PlaylistImport.open(app.youtube, app.account, listId) }
             .onSuccess { opened = it; videos = it.videos; next = it.next }
-            .onFailure { error = "Check your connection. A private playlist cannot be opened." }
+            .onFailure { e ->
+                // Started again (a new sign-in): the newer try says how it went.
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                PlaylistImport.failure(signedIn, e).let { error = it.said; errorSignIn = it.signIn }
+            }
     }
     // Every page that loads is kept for coming back.
     LaunchedEffect(opened, videos, next) {
@@ -172,7 +182,7 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
         if (loading || moreFailed) return
         loading = true
         scope.launch {
-            runCatching { PlaylistImport.more(app.youtube, listId, page) }
+            runCatching { PlaylistImport.more(app.youtube, app.account, listId, page) }
                 .onSuccess { m ->
                     val before = videos.size
                     videos = (videos + m.videos).distinctBy { it.meta.id }
@@ -192,16 +202,17 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
         if (savingAll) return
         savingAll = true
         scope.launch {
-            runCatching { PlaylistImport.fetch(app.youtube, listId) }
+            val signedIn = app.account.signedIn
+            runCatching { PlaylistImport.fetch(app.youtube, app.account, listId) }
                 .onSuccess { app.savePlaylist(listId, it); toast(if (saved) "Updated your copy." else "Saved to your playlists.") }
-                .onFailure { toast("Could not reach YouTube. Try again.") }
+                .onFailure { e -> toast(PlaylistImport.failure(signedIn, e).said) }
             savingAll = false
         }
     }
 
     /** Every video in the playlist, not just the pages loaded so far. */
     suspend fun everything(): List<app.marginalia.data.VideoMeta> =
-        if (next == null) videos.map { it.meta } else PlaylistImport.fetch(app.youtube, listId).videos
+        if (next == null) videos.map { it.meta } else PlaylistImport.fetch(app.youtube, app.account, listId).videos
 
     val pickToggle: (String) -> Unit = { id -> picked = (picked ?: emptyList()).let { p -> if (id in p) p - id else p + id } }
     Box(Modifier.fillMaxSize()) {
@@ -222,7 +233,8 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
                 Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
                     if (error != null) EmptyState(
                         Icons.Rounded.CloudOff, "Could not open this playlist", error.orEmpty(),
-                        action = "Try again", onAction = { error = null; attempt++ },
+                        action = if (errorSignIn) app.obsi.core.youtube.YouTubeAccount.SIGN_IN else "Try again",
+                        onAction = { if (errorSignIn) app.account.openSignIn.value = true else { error = null; attempt++ } },
                     ) else LoadingIndicator()
                 }
             } else {

@@ -54,7 +54,7 @@ class OrganizeTest {
     @Test fun livePlaylistImport() {
         assumeTrue(System.getenv("YT_LIVE") == "1")
         val yt = YouTube { AppSettings() }
-        val r = runBlocking { PlaylistImport.fetch(yt, "PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf") }
+        val r = runBlocking { PlaylistImport.fetch(yt, null, "PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf") }
         println("PLAYLIST ${r.title}: ${r.videos.size} videos, first=${r.videos.first().title}")
         assertTrue(r.videos.isNotEmpty())
     }
