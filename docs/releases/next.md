@@ -4,3 +4,10 @@
 - Headphones, a car and Bluetooth previous and next now step through the queue.
 - While text is picked or a highlight has its handles out, the queue waits on the last one and goes on once you let go. Screen off, it never waits.
 - Shift + P with a keyboard: previous in the queue.
+- Full video: hold words in a compilation or a clip and pick Full video to play the longer video they were cut from, at the same words. A close match says so.
+- Find full video: on a passage with no full video yet, it looks now. If none is found, Search YouTube for this line opens a search.
+- Back to the clip: after opening a full video, the player offers the way back to the clip at the same second.
+- Highlights made in a compilation link to their full video: the note gets Source and Via lines with both links, and the highlight shows "Full video" under its words.
+- The full video gets its own note in Obsi/Sources, listing every clip of it from every compilation you highlighted.
+- A faint tick in the left margin marks lines whose full video is known (hollow for a close match).
+- New setting in Playback and captions: Find full videos in the background, On, Wi-Fi only or Off (Off looks only when you tap).
