@@ -1,0 +1,5 @@
+- Find the source now knows films and shows: a line gets the film, or the show's season and episode, and the minute it is said, read from the subtitles.
+- The line under a highlight reads like "Invincible · S4 E7 · 31:12". A tap plays the longer scene on YouTube when one was found, else opens the film in Reel.
+- Find the source shows the lines said around it, Watch the scene, and Open in Reel.
+- Notes get the episode, the minute, a Scene link, a Reel link and the lines around it.
+- Every highlight in a video is now looked up, not only ones in compilations. Plain videos keep only sure answers.
