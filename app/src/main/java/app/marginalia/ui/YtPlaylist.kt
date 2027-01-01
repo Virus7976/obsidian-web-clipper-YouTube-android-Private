@@ -1,6 +1,7 @@
 package app.marginalia.ui
 
 import app.marginalia.data.SavedVideo
+import app.obsi.core.youtube.YouTubeAccount
 import app.marginalia.data.libraryIds
 import app.obsi.core.*
 import app.obsi.core.data.*
@@ -233,7 +234,7 @@ fun YtPlaylistScreen(listId: String, onBack: () -> Unit) {
                 Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
                     if (error != null) EmptyState(
                         Icons.Rounded.CloudOff, "Could not open this playlist", error.orEmpty(),
-                        action = if (errorSignIn) app.obsi.core.youtube.YouTubeAccount.SIGN_IN else "Try again",
+                        action = if (errorSignIn) YouTubeAccount.SIGN_IN else "Try again",
                         onAction = { if (errorSignIn) app.account.openSignIn.value = true else { error = null; attempt++ } },
                     ) else LoadingIndicator()
                 }

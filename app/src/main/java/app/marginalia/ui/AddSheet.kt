@@ -1,5 +1,6 @@
 package app.marginalia.ui
 import app.marginalia.data.MusicLink
+import app.obsi.core.youtube.YouTubeAccount
 import app.marginalia.data.SubsImport
 import app.marginalia.data.Channel
 
@@ -262,7 +263,7 @@ fun AddSheet(initial: String?, onDismiss: () -> Unit, onPlaylist: (String) -> Un
                 else Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(said, Modifier.weight(1f), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                     // After signing in, paste the link again: it is read as the account then.
-                    TextButton(onClick = { app.account.openSignIn.value = true; onDismiss() }) { Text(app.obsi.core.youtube.YouTubeAccount.SIGN_IN) }
+                    TextButton(onClick = { app.account.openSignIn.value = true; onDismiss() }) { Text(YouTubeAccount.SIGN_IN) }
                 }
             }
 
