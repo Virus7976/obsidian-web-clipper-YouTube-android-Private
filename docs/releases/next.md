@@ -1,0 +1,5 @@
+- Where a line is from now shows right under the highlight as you read, like "— Rocky IV". Tap it to play the scene or open the source. It says "Looking for the source…" while it looks.
+- A lookup the network broke is tried again within the hour, not a month later.
+- Every highlight gets a fresh look, older ones too, newest first.
+- Better answers: a famous line goes to the person known for it (Steve Jobs, not someone quoting him).
+- A film Wikiquote names opens in Reel and links its scene, even without a TMDB key.
