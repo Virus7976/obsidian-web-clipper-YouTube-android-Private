@@ -363,6 +363,11 @@ class MarginaliaApp : Application(), app.obsi.core.ObsiHost, PlayerApp, app.obsi
             queue.remove(ended); queue.started(started)
             queueMoved.value = ended to started
         }
+        // Previous went back: the one you left goes back to the front of the queue, so Next plays it again.
+        player.onWentBack = { left, started ->
+            queue.putFirst(listOf(left)); queue.nowPlaying(started)
+            queueMoved.value = left to started
+        }
         appScope.launch(kotlinx.coroutines.Dispatchers.Main) { queue.ids.collect { player.queueChanged(); dropUnusedQueued(it) } }
         // Save by itself at the first highlight, and keep clipped notes up to date. See NoteKeeper.
         // Private videos are left out: making a video private stops new writes to its note.

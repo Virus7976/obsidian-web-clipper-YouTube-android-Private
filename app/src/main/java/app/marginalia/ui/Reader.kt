@@ -640,6 +640,7 @@ fun ReaderScreen(videoId: String, onBack: () -> Unit) {
                 PlayerKeys.Action.NEXT_CHAPTER -> PlayerRules.chapterStep(now, video.chapters.map { it.start }, 1)?.let(::stepTo) ?: flash("No chapter after this")
                 PlayerKeys.Action.HIGHLIGHT_NOW -> highlightNow()
                 PlayerKeys.Action.NEXT_VIDEO -> if (!app.player.skipToNext()) flash("Nothing next in the queue")
+                PlayerKeys.Action.PREVIOUS_VIDEO -> app.player.skipToPrevious()
                 PlayerKeys.Action.BACK_TO_NOW -> backTo?.go?.invoke() ?: run { if (activeWord >= 0) { tview?.resync(activeWord); away = false } }
                 PlayerKeys.Action.SHOW_KEYS -> showKeys = true
                 PlayerKeys.Action.ESCAPE -> when {
